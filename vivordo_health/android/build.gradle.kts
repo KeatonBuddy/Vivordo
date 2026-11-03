@@ -15,6 +15,12 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+// health 12.2.1 compiles against API 34, but its Health Connect client needs 35+.
+subprojects {
+    afterEvaluate {
+        extensions.findByType<com.android.build.gradle.LibraryExtension>()?.compileSdk = 36
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

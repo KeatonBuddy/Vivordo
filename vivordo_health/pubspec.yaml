@@ -104,6 +104,7 @@ flutter:
     - assets/whoop_puck_white.svg
     - assets/achievements/
     - assets/vivordo_robot.svg
+    - assets/msal_config.json
     - assets/robot_wave/
     - assets/robot_cheer/
 
