@@ -19,9 +19,22 @@ import '../widgets/check_off.dart';
 import '../widgets/day_timeline.dart';
 import '../widgets/plan_slot_sheet.dart';
 
+/// Where the calendar gets its data; tests pass their own.
+class MonthCalendarSources {
+  const MonthCalendarSources({this.events, this.priorities});
+
+  final Future<List<gcal.Event>> Function(DateTime start, DateTime end)? events;
+  final Stream<List<DailyPriority>> Function(DateTime day)? priorities;
+}
+
 class MonthCalendarScreen extends StatefulWidget {
-  const MonthCalendarScreen({super.key, this.initialDay});
+  const MonthCalendarScreen({
+    super.key,
+    this.initialDay,
+    @visibleForTesting this.sources = const MonthCalendarSources(),
+  });
   final DateTime? initialDay;
+  final MonthCalendarSources sources;
 
   @override
   State<MonthCalendarScreen> createState() => _MonthCalendarScreenState();
@@ -72,11 +85,13 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
     final List<Object> results;
     try {
       results = await Future.wait<Object>([
-        CalendarService.getEventsBetween(
-          start,
-          end,
-          forceRefresh: forceRefresh,
-        ).timeout(const Duration(seconds: 10)),
+        (widget.sources.events?.call(start, end) ??
+                CalendarService.getEventsBetween(
+                  start,
+                  end,
+                  forceRefresh: forceRefresh,
+                ))
+            .timeout(const Duration(seconds: 10)),
       ]);
     } catch (error) {
       // A failed load must not look like an empty calendar.
@@ -484,6 +499,7 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
               _PrioritiesOn(
                 key: ValueKey(_selectedDay),
                 day: _selectedDay,
+                watch: widget.sources.priorities ?? DailyPriorityService.watch,
                 builder: (priorities) => _buildSelectedDay(now, priorities),
               ),
             ],
@@ -782,9 +798,15 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
 /// Watches [day]'s priorities (as My Day shows them) for [builder]. Keyed
 /// by day, so picking another day starts a fresh listener.
 class _PrioritiesOn extends StatefulWidget {
-  const _PrioritiesOn({super.key, required this.day, required this.builder});
+  const _PrioritiesOn({
+    super.key,
+    required this.day,
+    required this.watch,
+    required this.builder,
+  });
 
   final DateTime day;
+  final Stream<List<DailyPriority>> Function(DateTime day) watch;
   final Widget Function(List<DailyPriority> priorities) builder;
 
   @override
@@ -792,7 +814,7 @@ class _PrioritiesOn extends StatefulWidget {
 }
 
 class _PrioritiesOnState extends State<_PrioritiesOn> {
-  late final _stream = DailyPriorityService.watch(widget.day);
+  late final _stream = widget.watch(widget.day);
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<DailyPriority>>(

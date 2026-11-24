@@ -1,0 +1,12 @@
+{
+ "screens": [
+  {"name": "event_sheet", "screen": "event_sheet", "title": "Coffee with Dana", "start": "2026-11-20T15:30", "minutes": 30,
+   "category": "social", "load": 15, "usual": [60.75, 75.25, 71.5], "lift": 26},
+  {"name": "calendar_day", "screen": "calendar_day", "day": "2026-11-20", "events": [
+   {"title": "Team standup", "start": "09:00", "minutes": 30},
+   {"title": "Sprint demo", "start": "11:00", "minutes": 60},
+   {"title": "Coffee with Dana", "start": "15:30", "minutes": 30}]},
+  {"name": "daily_brief", "screen": "daily_brief", "now": "15:00", "morning": 78, "spent": 37, "booked": 46,
+   "events": 2, "priorities": 2, "footer": "Health data synced · Calendar loaded", "fix": {"title": "Leg day", "saves": 14}}
+ ]
+}
