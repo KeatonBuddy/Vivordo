@@ -1352,7 +1352,13 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                   children: [
                     const _SectionLabel('Now'),
                     const SizedBox(height: 10),
-                    _SectionCard(child: _buildNowCard(timedEvents, watchItem)),
+                    _SectionCard(
+                      child: ListenableBuilder(
+                        listenable: _prioritySnapshot,
+                        builder: (context, _) =>
+                            _buildNowCard(timedEvents, watchItem),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -3155,10 +3161,42 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       );
     }
     final now = DateTime.now();
-    final current = timedEvents
+    // Placed priorities take up time too, as on the timeline; done ones
+    // free it.
+    final eventKeys = {for (final e in _events) e.sourceEventKey};
+    final busy =
+        <({String title, DateTime start, DateTime end, VoidCallback onTap})>[
+          for (final e in timedEvents)
+            (
+              title: e.title,
+              start: e.start,
+              end: e.end,
+              onTap: () => _handleEventTap(e),
+            ),
+        ];
+    for (final p in _prioritySnapshot.value.data ?? const <DailyPriority>[]) {
+      final start = p.sourceStart;
+      final key = _linkedKey(p);
+      if (start == null ||
+          p.completed ||
+          p.isAllDay ||
+          !DateUtils.isSameDay(start, now) ||
+          eventKeys.contains(key) ||
+          key?.startsWith('unresolved:') == true) {
+        continue;
+      }
+      busy.add((
+        title: p.title,
+        start: start,
+        end: p.timelineEnd!,
+        onTap: () => _editPriority(p),
+      ));
+    }
+    busy.sort((a, b) => a.start.compareTo(b.start));
+    final current = busy
         .where((e) => !e.start.isAfter(now) && e.end.isAfter(now))
         .firstOrNull;
-    final next = timedEvents.where((e) => e.start.isAfter(now)).firstOrNull;
+    final next = busy.where((e) => e.start.isAfter(now)).firstOrNull;
     final noCalendar = !_calendarConnected;
     // Past the end-of-day time with nothing left: one line, so the evening
     // brief leads.
@@ -3221,7 +3259,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     return Column(
       children: [
         InkWell(
-          onTap: current == null ? null : () => _handleEventTap(current),
+          onTap: current?.onTap,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
