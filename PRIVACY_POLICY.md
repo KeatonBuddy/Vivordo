@@ -146,9 +146,15 @@ When you answer the daily "how do you feel" check-in, Vivordo also sends that an
 
 ### Widgets and Siri
 
-To show your home-screen widgets and answer Siri, Vivordo keeps a small summary on your device, in storage shared only between the app and its widgets: today's stress, Capacity, and training load, last night's sleep, your latest heart rate and today's activity, the week's calendar events (titles and times), today's priorities, and which of today's meetings usually raise or lower your heart rate. The summary stays on your device, isn't sent to Vivordo's servers or to AI providers, and is cleared when you sign out.
+To show your home-screen widgets and answer Siri, Vivordo keeps a small summary on your device, in storage shared only between the app and its widgets: today's stress, Capacity, and training load, last night's sleep, your latest heart rate and today's activity, the week's calendar events (titles and times), today's priorities, and which of today's meetings usually raise or lower your heart rate. The summary stays on your device, isn't sent to Vivordo's servers or to AI providers, and is cleared when you sign out. The one exception is the Live Activity described under "Capacity on your Lock Screen" below.
 
 When you ask Siri about Vivordo (for example, "What's my capacity in Vivordo?"), Siri reads that summary, and only after your iPhone is unlocked. Apple handles your spoken request under Apple's privacy policy.
+
+### Capacity on your Lock Screen
+
+When today's Capacity is showing on your Lock Screen and in the Dynamic Island (a Live Activity), Vivordo keeps it up to date while the app is closed. To do that, the app saves a schedule for the rest of the day to your Vivordo account: how much Capacity is left at each point, and the title, time, and how demanding each of today's calendar events and timed priorities is, together with your device's notification token and a token for that Live Activity. At each point, Vivordo sends a silent update carrying those details to your iPhone through Google Firebase and Apple's push notification service. So that it can appear in the morning without you opening the app, the app also saves the next day's plan in the same way, and once that morning's Capacity is ready Vivordo starts the Live Activity with a notification showing your Capacity and how many things are on your plan.
+
+The schedule is replaced whenever your day changes and removed after its last update is sent or once the Live Activity has ended; the saved plan for the next day is replaced each day. Both are deleted with your account, and neither is sent to AI providers. You can turn this off in Vivordo's Settings (Capacity on Lock Screen), which ends the Live Activity and deletes the saved schedule and plan, or in your iPhone's Settings, under Vivordo Health → Live Activities.
 
 ## How We Use Information
 
@@ -160,7 +166,7 @@ We use personal information to:
 - display health, fitness, sleep, calendar, journal, and activity information;
 - calculate and explain Vivordo stress, Capacity, Demand, Effort, Physical Health, heart-health, activity, and related scores, and run the burnout check;
 - personalize insights, recommendations, reminders, and AI-assisted responses;
-- send notifications you've allowed, such as check-in reminders, wind-down reminders, weekly review reminders, burnout warnings, and training-load alerts, and silent notifications that keep your daily records up to date;
+- send notifications you've allowed, such as check-in reminders, wind-down reminders, weekly review reminders, burnout warnings, and training-load alerts, and silent notifications that keep your daily records, and the Capacity shown on your Lock Screen, up to date;
 - support social or sharing features you intentionally use;
 - respond to support, privacy, and security requests;
 - diagnose errors, monitor performance, prevent abuse, and protect Vivordo and its users;
