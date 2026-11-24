@@ -452,7 +452,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HomeScreen.moodCheckInRequested.removeListener(_openRequestedMoodCheckIn);
-    _sleepHoursLive.dispose();
+    _sleepLive.dispose();
     CalendarService.eventsChanged.removeListener(_refreshHomeCalendarCards);
     _sleepRefreshTimer?.cancel();
     _prioritySnapshot.dispose();
@@ -556,7 +556,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Last night's sleep as Home last saw it, so the pop-up's "recorded"
   /// hint appears if the sleep syncs while it's open.
-  final _sleepHoursLive = ValueNotifier<double?>(null);
+  final _sleepLive = ValueNotifier<CheckInSleep?>(null);
 
   /// Last night's tags (DailyTagsService) for the check-in, and the night
   /// they belong to; loaded once a day while the check-in is due.
@@ -618,12 +618,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 .firstOrNull
                 ?.key
           : null,
-      sleepHours: _sleepHoursLive,
+      sleepRecord: _sleepLive,
       tags: tags,
       onFeel: (label) => _saveCheckIn({
         'feel': MetricsService.moodScoreForLabel(label),
       }, mood: label),
       onSleep: _answerSleep,
+      onSleepTimes: _saveManualSleep,
       onTags: _saveLastNightTags,
     );
   }
@@ -903,9 +904,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         final sleepHours = (sleepMap?['avg'] as num?)?.toDouble();
         if (!loading) _maybeShowCheckInPopup(checkIn, sleepHours);
-        if (_sleepHoursLive.value != sleepHours) {
+        final CheckInSleep checkInSleep = (
+          hours: sleepHours,
+          manual: sleepMap?['source'] == 'manual',
+          bedtime: (sleepMap?['bedtime'] as Timestamp?)?.toDate(),
+          wake: (sleepMap?['wakeTime'] as Timestamp?)?.toDate(),
+        );
+        if (_sleepLive.value != checkInSleep) {
           WidgetsBinding.instance.addPostFrameCallback(
-            (_) => mounted ? _sleepHoursLive.value = sleepHours : null,
+            (_) => mounted ? _sleepLive.value = checkInSleep : null,
           );
         }
 
@@ -1412,6 +1419,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+
+  /// A night typed into the check-in, saved as the wake day's sleep in the
+  /// shape Apple Health sync writes, as time in bed. Recorded sleep that
+  /// syncs later replaces it; an empty read never clears it
+  /// (emptyReadMayClearSavedMetric).
+  Future<void> _saveManualSleep(DateTime bedtime, DateTime wake) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final day = localDayKey(wake);
+    final minutes = wake.difference(bedtime).inMilliseconds / 60000;
+    final hours = minutes / 60;
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('metrics_daily')
+          .doc(day)
+          .set({
+            'sleep': {
+              'avg': hours,
+              'min': hours,
+              'max': hours,
+              'unit': 'hours',
+              'dimension': 'sleep',
+              'entries': [
+                {
+                  'start': Timestamp.fromDate(bedtime),
+                  'end': Timestamp.fromDate(wake),
+                  'minutes': minutes,
+                },
+              ],
+              'bedtime': Timestamp.fromDate(bedtime),
+              'wakeTime': Timestamp.fromDate(wake),
+              'measure': 'inBed',
+              'source': 'manual',
+              'syncedAt': FieldValue.serverTimestamp(),
+            },
+            'date': day,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+    } catch (error) {
+      debugPrint('Save manual sleep failed: $error');
+      if (mounted) {
+        showToast(
+          context,
+          "Couldn't save your sleep times. Try again.",
+          kind: ToastKind.error,
+        );
+      }
+    }
   }
 
   /// Saves answers to today's `metrics_daily.morning_check_in`, which the

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
@@ -61,27 +63,31 @@ void main() {
   ) async {
     final context = await pumpApp(tester);
     final saved = <String>[];
-    final hours = ValueNotifier<double?>(null);
-    addTearDown(hours.dispose);
+    final record = ValueNotifier<CheckInSleep?>(null);
+    addTearDown(record.dispose);
     final result = showMorningCheckInSheet(
       context,
       feel: null,
       sleep: null,
-      sleepHours: hours,
+      sleepRecord: record,
       tags: const {},
       onFeel: (l) => saved.add('feel:$l'),
       onSleep: (l) => saved.add('sleep:$l'),
+      onSleepTimes: (_, _) => saved.add('times'),
       onTags: (t) => saved.add('tags:${t.join(',')}'),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Morning Check-In'), findsOneWidget);
     expect(find.text('How did you sleep?'), findsOneWidget);
+    expect(find.textContaining('When did you sleep?'), findsOneWidget);
     expect(find.textContaining('Anything from last night?'), findsOneWidget);
     expect(find.text('How do you feel?'), findsOneWidget);
-    // Sleep that syncs while it's open shows up.
+    // Sleep that syncs while it's open shows up, and the times give way.
     expect(find.textContaining('recorded'), findsNothing);
-    hours.value = 6.8;
+    record.value = (hours: 6.8, manual: false, bedtime: null, wake: null);
     await tester.pump();
     expect(find.textContaining('6h 48m recorded'), findsOneWidget);
+    expect(find.textContaining('When did you sleep?'), findsNothing);
 
     // Feel first, then sleep: whichever comes second starts the wait.
     await tester.tap(find.text('Good').last);
@@ -109,10 +115,11 @@ void main() {
       context,
       feel: null,
       sleep: 'Good',
-      sleepHours: ValueNotifier(null),
+      sleepRecord: ValueNotifier(null),
       tags: const {'late_meal'},
       onFeel: (_) {},
       onSleep: (_) {},
+      onSleepTimes: (_, _) {},
       onTags: (_) {},
     );
     await tester.pumpAndSettle();
@@ -135,12 +142,76 @@ void main() {
       ),
     );
     await show(2);
-    expect(find.text('Daily check-in'), findsOneWidget);
-    expect(find.text('2 taps'), findsOneWidget);
+    expect(find.text('Morning Check-In'), findsOneWidget);
+    expect(find.text('2 left'), findsOneWidget);
     await show(1);
     expect(find.text('1 left'), findsOneWidget);
     await tester.tap(find.byType(CheckInRow));
     expect(taps, 1);
+  });
+
+  testWidgets('without recorded sleep, bedtime and wake time can be added', (
+    tester,
+  ) async {
+    final context = await pumpApp(tester);
+    final nights = <(DateTime, DateTime)>[];
+    unawaited(
+      showMorningCheckInSheet(
+        context,
+        feel: null,
+        sleep: null,
+        sleepRecord: ValueNotifier(null),
+        tags: const {},
+        onFeel: (_) {},
+        onSleep: (_) {},
+        onSleepTimes: (bedtime, wake) => nights.add((bedtime, wake)),
+        onTags: (_) {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(nights, isEmpty, reason: 'waits for both times');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('8h in bed'), findsOneWidget);
+    final (bedtime, wake) = nights.single;
+    expect((bedtime.hour, wake.hour), (23, 7));
+    expect(wake.difference(bedtime), const Duration(hours: 8));
+  });
+
+  test('typed sleep times make a night ending today', () {
+    final today = DateTime(2026, 11, 21, 9);
+    const t = TimeOfDay.new;
+    expect(
+      manualSleepNight(t(hour: 23, minute: 30), t(hour: 7, minute: 0), today),
+      (
+        bedtime: DateTime(2026, 11, 20, 23, 30),
+        wake: DateTime(2026, 11, 21, 7),
+      ),
+    );
+    // After midnight is the same day.
+    expect(
+      manualSleepNight(
+        t(hour: 1, minute: 0),
+        t(hour: 8, minute: 0),
+        today,
+      )?.bedtime,
+      DateTime(2026, 11, 21, 1),
+    );
+    // Woke before going to bed by the clock: a 23-hour "night" is a typo.
+    expect(
+      manualSleepNight(t(hour: 7, minute: 0), t(hour: 6, minute: 0), today),
+      isNull,
+    );
+    expect(
+      manualSleepNight(t(hour: 7, minute: 0), t(hour: 7, minute: 0), today),
+      isNull,
+    );
   });
 
   test('tags read as a phrase in the offered order', () {

@@ -7,6 +7,7 @@ import 'package:vivordo_health/theme/vivordo_theme.dart';
 
 import 'apple_ui.dart';
 import 'daily_tags.dart';
+import 'vivordo_time_picker.dart';
 
 /// "How did you sleep?" answers and their Capacity sub-scores
 /// (docs/scores.md §4).
@@ -49,8 +50,55 @@ bool checkInPopupDue(Map? checkIn, DateTime now, int dismissedInARow) =>
 
 const feelCheckInLabels = ['Awful', 'Down', 'Okay', 'Good', 'Great'];
 
-/// "Good morning", "Good afternoon" or "Good evening": Home's header and the
-/// check-in sheet, which can be opened from the row at any time of day.
+/// Today's `metrics_daily.sleep` as the check-in needs it: hours, and the
+/// night's times when they were typed in ([manual]) rather than recorded.
+typedef CheckInSleep = ({
+  double? hours,
+  bool manual,
+  DateTime? bedtime,
+  DateTime? wake,
+});
+
+/// The night a bedtime and wake time typed in the check-in describe, ending
+/// on [today]: a bedtime later in the clock than the wake time was the
+/// evening before. Null for no time asleep or over 16 hours, which is a
+/// mistyped time rather than a night.
+({DateTime bedtime, DateTime wake})? manualSleepNight(
+  TimeOfDay bedtime,
+  TimeOfDay wake,
+  DateTime today,
+) {
+  final end = DateTime(
+    today.year,
+    today.month,
+    today.day,
+    wake.hour,
+    wake.minute,
+  );
+  var start = DateTime(
+    today.year,
+    today.month,
+    today.day,
+    bedtime.hour,
+    bedtime.minute,
+  );
+  if (!start.isBefore(end)) {
+    start = DateTime(
+      today.year,
+      today.month,
+      today.day - 1,
+      bedtime.hour,
+      bedtime.minute,
+    );
+  }
+  final length = end.difference(start);
+  if (length <= Duration.zero || length > const Duration(hours: 16)) {
+    return null;
+  }
+  return (bedtime: start, wake: end);
+}
+
+/// "Good morning", "Good afternoon" or "Good evening", for Home's header.
 String timeOfDayGreeting(DateTime now) => now.hour < 12
     ? 'Good morning'
     : now.hour < 17
@@ -110,12 +158,12 @@ class CheckInRow extends StatelessWidget {
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
-                  'Daily check-in',
+                  'Morning Check-In',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),
               Text(
-                left > 1 ? '2 taps' : '1 left',
+                left > 1 ? '2 left' : '1 left',
                 style: TextStyle(fontSize: 13, color: colors.textSecondary),
               ),
               Icon(
@@ -131,28 +179,34 @@ class CheckInRow extends StatelessWidget {
   }
 }
 
-/// Sleep, last night's tags and feel: the check-in sheet's questions.
+/// Sleep, last night's tags and feel: the check-in sheet's questions. With
+/// no sleep recorded by a device, an optional bedtime and wake time too.
 class _CheckInQuestions extends StatelessWidget {
   const _CheckInQuestions({
     required this.feel,
     required this.sleep,
-    required this.sleepHours,
+    required this.sleepRecord,
     required this.tags,
     required this.onFeel,
     required this.onSleep,
+    required this.onSleepTimes,
     required this.onTags,
   });
 
   final String? feel, sleep;
-  final double? sleepHours;
+  final CheckInSleep? sleepRecord;
   final Set<String> tags;
   final ValueChanged<String> onFeel, onSleep;
+  final void Function(DateTime bedtime, DateTime wake) onSleepTimes;
   final ValueChanged<Set<String>> onTags;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.vivordoColors;
-    final minutes = ((sleepHours ?? 0) * 60).round();
+    final record = sleepRecord;
+    final recorded =
+        record != null && !record.manual && (record.hours ?? 0) > 0;
+    final minutes = recorded ? (record.hours! * 60).round() : 0;
     Widget label(String text, [String? aside]) => Padding(
       padding: const EdgeInsets.only(top: 14, bottom: 8),
       child: Text.rich(
@@ -189,6 +243,14 @@ class _CheckInQuestions extends StatelessWidget {
           selected: sleep,
           onSelect: onSleep,
         ),
+        if (!recorded) ...[
+          label('When did you sleep?', 'optional'),
+          _SleepTimes(
+            bedtime: record?.manual == true ? record!.bedtime : null,
+            wake: record?.manual == true ? record!.wake : null,
+            onChanged: onSleepTimes,
+          ),
+        ],
         label('Anything from last night?', 'optional'),
         DailyTagChips(selected: tags, onChanged: onTags),
         label('How do you feel?'),
@@ -198,6 +260,123 @@ class _CheckInQuestions extends StatelessWidget {
           selected: feel,
           onSelect: onFeel,
         ),
+      ],
+    );
+  }
+}
+
+/// Bedtime and wake time for a night no device recorded. Saved (through
+/// [onChanged]) once both are set and make a night; a pair that doesn't
+/// says so instead.
+class _SleepTimes extends StatefulWidget {
+  const _SleepTimes({
+    required this.bedtime,
+    required this.wake,
+    required this.onChanged,
+  });
+
+  final DateTime? bedtime, wake;
+  final void Function(DateTime bedtime, DateTime wake) onChanged;
+
+  @override
+  State<_SleepTimes> createState() => _SleepTimesState();
+}
+
+class _SleepTimesState extends State<_SleepTimes> {
+  late TimeOfDay? _bedtime = _time(widget.bedtime);
+  late TimeOfDay? _wake = _time(widget.wake);
+
+  static TimeOfDay? _time(DateTime? at) =>
+      at == null ? null : TimeOfDay.fromDateTime(at);
+
+  ({DateTime bedtime, DateTime wake})? get _night =>
+      _bedtime == null || _wake == null
+      ? null
+      : manualSleepNight(_bedtime!, _wake!, DateTime.now());
+
+  Future<void> _pick({required bool bedtime}) async {
+    final picked = await showVivordoTimePicker(
+      context: context,
+      title: bedtime ? 'Bedtime' : 'Woke up',
+      initialTime:
+          (bedtime ? _bedtime : _wake) ??
+          (bedtime
+              ? const TimeOfDay(hour: 23, minute: 0)
+              : const TimeOfDay(hour: 7, minute: 0)),
+      minuteInterval: 5,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => bedtime ? _bedtime = picked : _wake = picked);
+    if (_night case final night?) widget.onChanged(night.bedtime, night.wake);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vivordoColors;
+    final night = _night;
+    Widget time(
+      String label,
+      IconData icon,
+      TimeOfDay? value,
+      bool bed,
+    ) => Expanded(
+      child: Material(
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _pick(bedtime: bed),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: colors.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 13, color: colors.textSecondary),
+                  ),
+                ),
+                Text(
+                  value?.format(context) ?? 'Add',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: value == null
+                        ? const Color(0xFF534AB7)
+                        : colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            time('Bedtime', CupertinoIcons.moon, _bedtime, true),
+            const SizedBox(width: 8),
+            time('Woke up', CupertinoIcons.sun_max, _wake, false),
+          ],
+        ),
+        if (_bedtime != null && _wake != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              night == null
+                  ? "Those times don't make a night. Check them."
+                  : '${hoursMinutes(night.wake.difference(night.bedtime).inMinutes / 60)} in bed',
+              style: TextStyle(fontSize: 12, color: colors.textSecondary),
+            ),
+          ),
       ],
     );
   }
@@ -275,28 +454,31 @@ class _CheckInOptions extends StatelessWidget {
 /// The check-in as a sheet on the first morning open: sleep, last night's
 /// tags and feel on one screen. Once both questions are answered it waits a
 /// moment (any tap restarts the wait, so a last tag still lands), shows
-/// "You're set" and closes. Answers and tags are saved as they're tapped.
-/// [sleepHours] is live, so the recorded sleep appears if it syncs while the
-/// sheet is open. True when both got answered, false for "Not today", null
-/// when swiped away.
+/// "You're set" and closes. Answers, tags and typed sleep times are saved
+/// as they're entered ([onSleepTimes] once both times make a night).
+/// [sleepRecord] is live, so recorded sleep appears (and the times give way
+/// to it) if it syncs while the sheet is open. True when both got answered,
+/// false for "Not today", null when swiped away.
 Future<bool?> showMorningCheckInSheet(
   BuildContext context, {
   required String? feel,
   required String? sleep,
-  required ValueListenable<double?> sleepHours,
+  required ValueListenable<CheckInSleep?> sleepRecord,
   required Set<String> tags,
   required ValueChanged<String> onFeel,
   required ValueChanged<String> onSleep,
+  required void Function(DateTime bedtime, DateTime wake) onSleepTimes,
   required ValueChanged<Set<String>> onTags,
 }) => showAppleSheet<bool>(
   context,
   builder: (_) => _CheckInSheet(
     feel: feel,
     sleep: sleep,
-    sleepHours: sleepHours,
+    sleepRecord: sleepRecord,
     tags: tags,
     onFeel: onFeel,
     onSleep: onSleep,
+    onSleepTimes: onSleepTimes,
     onTags: onTags,
   ),
 );
@@ -305,17 +487,19 @@ class _CheckInSheet extends StatefulWidget {
   const _CheckInSheet({
     required this.feel,
     required this.sleep,
-    required this.sleepHours,
+    required this.sleepRecord,
     required this.tags,
     required this.onFeel,
     required this.onSleep,
+    required this.onSleepTimes,
     required this.onTags,
   });
 
   final String? feel, sleep;
-  final ValueListenable<double?> sleepHours;
+  final ValueListenable<CheckInSleep?> sleepRecord;
   final Set<String> tags;
   final ValueChanged<String> onFeel, onSleep;
+  final void Function(DateTime bedtime, DateTime wake) onSleepTimes;
   final ValueChanged<Set<String>> onTags;
 
   @override
@@ -334,7 +518,8 @@ class _CheckInSheetState extends State<_CheckInSheet> {
     _settle?.cancel();
     if (_feel == null || _sleep == null) return;
     _settle = Timer(const Duration(milliseconds: 1500), () async {
-      if (!mounted) return;
+      // Not from under a time picker; picking a time restarts the wait.
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
       setState(() => _closing = true);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (mounted) Navigator.pop(context, true);
@@ -395,22 +580,26 @@ class _CheckInSheetState extends State<_CheckInSheet> {
         key: const ValueKey('questions'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            timeOfDayGreeting(DateTime.now()),
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          const Text(
+            'Morning Check-In',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           Text(
-            "Two taps. It sharpens today's Capacity.",
+            "It sharpens today's Capacity.",
             style: TextStyle(color: colors.textSecondary),
           ),
-          ValueListenableBuilder<double?>(
-            valueListenable: widget.sleepHours,
-            builder: (context, hours, _) => _CheckInQuestions(
+          ValueListenableBuilder<CheckInSleep?>(
+            valueListenable: widget.sleepRecord,
+            builder: (context, record, _) => _CheckInQuestions(
               feel: _feel,
               sleep: _sleep,
-              sleepHours: hours,
+              sleepRecord: record,
               tags: _tags,
+              onSleepTimes: (bedtime, wake) {
+                widget.onSleepTimes(bedtime, wake);
+                _touched();
+              },
               onSleep: (label) {
                 widget.onSleep(label);
                 setState(() => _sleep = label);
@@ -463,9 +652,14 @@ class _CheckInSheetState extends State<_CheckInSheet> {
                   child: const Text('Not today'),
                 ),
               ),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: body,
+            // Scrolls on small phones, where the questions outgrow the sheet.
+            Flexible(
+              child: SingleChildScrollView(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: body,
+                ),
+              ),
             ),
           ],
         ),
