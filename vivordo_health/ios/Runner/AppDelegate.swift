@@ -15,6 +15,11 @@ import WidgetKit
   private let sleepObserver = SleepObserver()
   private var pendingWorkoutLaunch = false
   private var pendingWidgetDestination: String?
+  // The Capacity Live Activity's push tokens ("start", "activity", "day"),
+  // and Dart's request waiting for the next change
+  // (HomeWidgetService.watchCapacityActivityTokens).
+  private var capacityTokens: [String: String] = [:]
+  private var capacityTokensWaiter: (seen: String, result: FlutterResult)?
 
   override func application(
     _ application: UIApplication,
@@ -121,6 +126,7 @@ import WidgetKit
         binaryMessenger: engineBridge.applicationRegistrar.messenger()
       )
       homeWidgetChannel = widgetChannel
+      watchCapacityActivityTokens()
       widgetChannel.setMethodCallHandler { [weak self] call, result in
         if call.method == "consumeWidgetLaunch" {
           result(self?.pendingWidgetDestination)
@@ -158,6 +164,17 @@ import WidgetKit
           result(nil)
           return
         }
+        if call.method == "capacityActivityTokens" {
+          self?.awaitCapacityTokens(seen: call.arguments as? String ?? "", result: result)
+          return
+        }
+        if call.method == "capacityActivityPush" {
+          Task {
+            let info = await CapacityLiveActivityManager.shared.pushInfo()
+            await MainActor.run { result(info) }
+          }
+          return
+        }
         if call.method == "updateSnapshot",
            let values = call.arguments as? [String: Any] {
           let changedKeys = Set(values.keys)
@@ -179,7 +196,8 @@ import WidgetKit
               "capacityScore", "capacityDelta", "capacityLabel", "capacityNote",
               "capacityDay", "dashboardHasCapacity",
               "capacityLeftDay", "capacityLeftMorning", "capacityLeftTimes",
-              "capacityLeftValues", "capacityByTonight",
+              "capacityLeftValues", "capacityByTonight", "capacityBlocks",
+              "capacityActivityEnabled",
             ]
             let fitnessKeys: Set<String> = [
               "steps", "stepsGoal", "activeCalories", "activeCaloriesGoal",
@@ -195,6 +213,7 @@ import WidgetKit
             }
             if !changedKeys.isDisjoint(with: capacityKeys) {
               WidgetCenter.shared.reloadTimelines(ofKind: "VivordoWellnessScore")
+              Task { await CapacityLiveActivityManager.shared.sync(defaults) }
             }
             if !changedKeys.isDisjoint(with: fitnessKeys) {
               WidgetCenter.shared.reloadTimelines(ofKind: "VivordoFitnessRings")
@@ -274,6 +293,58 @@ import WidgetKit
     pendingWorkoutLaunch = true
     if notify { workoutActivityChannel?.invokeMethod("workoutActivityTapped", arguments: nil) }
     return true
+  }
+
+  private var capacityTokensSignature: String {
+    ["start", "activity", "day"].map { capacityTokens[$0] ?? "" }.joined(separator: "|")
+  }
+
+  /// Answers at once when the tokens differ from the ones Dart has [seen],
+  /// otherwise when they next change.
+  private func awaitCapacityTokens(seen: String, result: @escaping FlutterResult) {
+    capacityTokensWaiter?.result(nil)
+    capacityTokensWaiter = nil
+    if capacityTokensSignature != seen {
+      result(capacityTokens.merging(["signature": capacityTokensSignature]) { $1 })
+    } else {
+      capacityTokensWaiter = (seen, result)
+    }
+  }
+
+  private func setCapacityTokens(_ values: [String: String]) {
+    capacityTokens.merge(values) { $1 }
+    guard let waiter = capacityTokensWaiter, capacityTokensSignature != waiter.seen else { return }
+    capacityTokensWaiter = nil
+    waiter.result(capacityTokens.merging(["signature": capacityTokensSignature]) { $1 })
+  }
+
+  /// Follows the Capacity Live Activity's push tokens for the app's life:
+  /// the one the server starts it with, and each activity's own for its
+  /// updates. When the server's push starts one, iOS wakes the app in the
+  /// background to hand over that activity's token here.
+  private func watchCapacityActivityTokens() {
+    let hex = { (token: Data) in token.map { String(format: "%02x", $0) }.joined() }
+    Task {
+      for await token in Activity<CapacityActivityAttributes>.pushToStartTokenUpdates {
+        let value = hex(token)
+        DispatchQueue.main.async { self.setCapacityTokens(["start": value]) }
+      }
+    }
+    let watch = { (activity: Activity<CapacityActivityAttributes>) in
+      let day = activity.attributes.day
+      // However it started, it's that day's: the app doesn't start another.
+      UserDefaults(suiteName: "group.com.vivordo.health")?.set(day, forKey: "capacityActivityDay")
+      Task {
+        for await token in activity.pushTokenUpdates {
+          let value = hex(token)
+          DispatchQueue.main.async { self.setCapacityTokens(["activity": value, "day": day]) }
+        }
+      }
+    }
+    Activity<CapacityActivityAttributes>.activities.forEach { watch($0) }
+    Task {
+      for await activity in Activity<CapacityActivityAttributes>.activityUpdates { watch(activity) }
+    }
   }
 
   private func isWorkoutActivityURL(_ url: URL) -> Bool {
@@ -531,5 +602,119 @@ private final class WorkoutLiveActivityManager {
       await activity.end(using: finalState, dismissalPolicy: .immediate)
     }
     lastAppliedState = nil
+  }
+}
+
+
+/// Keeps the Capacity Live Activity in step with what the app last sent the
+/// widgets (the capacityLeft… and capacityBlocks keys). An actor, so two
+/// updates landing together can't each start one.
+@available(iOS 16.2, *)
+private actor CapacityLiveActivityManager {
+  static let shared = CapacityLiveActivityManager()
+
+  func sync(_ defaults: UserDefaults) async {
+    let now = Date()
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    let today = formatter.string(from: now)
+    let activities = Activity<CapacityActivityAttributes>.activities
+
+    // Settings > Capacity on Lock Screen, on unless switched off.
+    if defaults.object(forKey: "capacityActivityEnabled") as? Bool == false {
+      for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
+      // Switched back on, it starts again the same day.
+      defaults.removeObject(forKey: "capacityActivityDay")
+      return
+    }
+    let leftDay = defaults.string(forKey: "capacityLeftDay") ?? ""
+    guard leftDay == today, let state = Self.state(defaults, at: now) else {
+      // Signed out (cleared) ends them all. With only an earlier day's
+      // numbers, today's stays: the server started it this morning, before
+      // the app had anything for today.
+      for activity in activities where leftDay.isEmpty || activity.attributes.day != today {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+      return
+    }
+    let content = ActivityContent(state: state, staleDate: state.nextChange(after: now))
+    var live = false
+    for activity in activities {
+      if activity.attributes.day == today {
+        await activity.update(content)
+        live = true
+      } else {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+    }
+    // Once a day: if it's gone after that, it was swiped away or iOS ended
+    // it (8 hours), and it stays gone until tomorrow.
+    guard !live, defaults.string(forKey: "capacityActivityDay") != today,
+          ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+    // Only works from the foreground; a background update tries again later.
+    if (try? Activity.request(
+      attributes: CapacityActivityAttributes(day: today),
+      content: content,
+      // A token, so the server can update it while the app is closed.
+      pushType: .token
+    )) != nil {
+      defaults.set(today, forKey: "capacityActivityDay")
+    }
+  }
+
+  /// The running activity's push token (hex) and today's state exactly as
+  /// iOS decodes one from a push, for the server's updates
+  /// (functions/capacity_activity.js). The state is built from what the app
+  /// last sent, not read back from the activity, so it can't be one update
+  /// behind. The token arrives a moment after the activity starts (longer on
+  /// a busy phone), so this waits for it; nil when there's no activity.
+  func pushInfo() async -> [String: String]? {
+    guard let defaults = UserDefaults(suiteName: "group.com.vivordo.health"),
+          let state = Self.state(defaults, at: Date()),
+          let data = try? JSONEncoder().encode(state),
+          let json = String(data: data, encoding: .utf8) else { return nil }
+    for attempt in 0..<60 {
+      let activity = Activity<CapacityActivityAttributes>.activities.first
+      if let token = activity?.pushToken {
+        return ["token": token.map { String(format: "%02x", $0) }.joined(), "state": json]
+      }
+      // A second for sync() to have started one, fifteen for its token.
+      if activity == nil && attempt >= 4 { return nil }
+      try? await Task.sleep(nanoseconds: 250_000_000)
+    }
+    return nil
+  }
+
+  private static func state(
+    _ defaults: UserDefaults,
+    at now: Date
+  ) -> CapacityActivityAttributes.ContentState? {
+    let morning = defaults.integer(forKey: "capacityLeftMorning")
+    guard morning > 0,
+          let times = defaults.array(forKey: "capacityLeftTimes") as? [NSNumber],
+          let values = defaults.array(forKey: "capacityLeftValues") as? [NSNumber],
+          !times.isEmpty, times.count == values.count else { return nil }
+    // The path steps down as the plan happens: the last step reached.
+    let reached = Array(zip(times, values)).last { $0.0.doubleValue / 1_000 <= now.timeIntervalSince1970 }
+    let blocks = (defaults.array(forKey: "capacityBlocks") as? [[String: Any]] ?? [])
+      .compactMap { block -> CapacityActivityAttributes.Block? in
+        guard let title = block["title"] as? String,
+              let start = block["startAt"] as? NSNumber,
+              let end = block["endAt"] as? NSNumber else { return nil }
+        return CapacityActivityAttributes.Block(
+          title: String(title.prefix(40)),
+          start: Date(timeIntervalSince1970: start.doubleValue / 1_000),
+          end: Date(timeIntervalSince1970: end.doubleValue / 1_000),
+          level: block["level"] as? String ?? "moderate"
+        )
+      }
+    return CapacityActivityAttributes.ContentState(
+      left: max(0, (reached?.1 ?? values[0]).intValue),
+      morning: morning,
+      byTonight: defaults.integer(forKey: "capacityByTonight"),
+      // An activity's state is capped at 4 KB.
+      blocks: Array(blocks.prefix(24))
+    )
   }
 }

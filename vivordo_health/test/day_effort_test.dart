@@ -248,6 +248,88 @@ void main() {
     }
   });
 
+  test('capacityBlocks rates the timed plan for the Live Activity', () {
+    EffortItem typed(String id, int hour, String category, int score) => (
+      event: CalendarCognitiveEvent(
+        id: id,
+        title: id,
+        start: at(hour),
+        end: at(hour + 1),
+      ),
+      score: CognitiveLoadScore(
+        eventId: id,
+        score: score,
+        category: category,
+        reason: '',
+        usedAi: false,
+        confidence: 0.85,
+      ),
+      done: false,
+      open: false,
+    );
+    final blocks = capacityBlocks([
+      typed('review', 14, 'high-consequence', 75),
+      typed('lunch', 12, 'rest', 0),
+      typed('errand', 9, 'routine', 15),
+      typed('deep work', 15, 'focused-work', 55),
+      item('mystery', at(11), at(12), null),
+      item('zero length', at(13), at(13), 40),
+    ]);
+    expect(
+      [for (final b in blocks) '${b.title}:${b.level}'],
+      [
+        'errand:light',
+        'mystery:moderate',
+        'lunch:rest',
+        'review:heavy',
+        'deep work:moderate',
+      ],
+    );
+  });
+
+  test('capacityPlan is the day without the morning Capacity', () {
+    final plan = capacityPlan(
+      dayKey: '2026-10-01',
+      start: DateTime(2026, 10, 1),
+      wrapUp: at(17),
+      items: [
+        item('standup', at(10), at(11), 40),
+        item('late call', at(17), at(18), 40),
+      ],
+      untimedOpen: const ['moderate'],
+    );
+    expect(plan.day, '2026-10-01');
+    expect([for (final b in plan.blocks) b.title], ['standup', 'late call']);
+    // As capacityLeftPath prices them: 4, then 5 more after hours.
+    expect([for (final d in plan.drops) d.at], [at(11), at(18)]);
+    expect(plan.drops[0].booked, closeTo(4, 0.01));
+    expect(plan.drops[1].booked, closeTo(9, 0.01));
+    // Demand also has the untimed priority.
+    expect(plan.demand, closeTo(13, 0.01));
+  });
+
+  test('capacityPushSteps lists each later change with what is left', () {
+    final now = at(9, 30);
+    final steps = capacityPushSteps(
+      [
+        (at: at(9), left: 50.0),
+        (at: at(11), left: 46.4),
+        (at: at(15), left: -3.0),
+      ],
+      [
+        (title: 'past', start: at(8), end: at(9), level: 'light'),
+        (title: 'standup', start: at(10), end: at(11), level: 'moderate'),
+        (title: 'review', start: at(14), end: at(15), level: 'heavy'),
+      ],
+      now,
+    );
+    expect(
+      [for (final s in steps) (s.at.hour, s.left)],
+      // 11 is both a path step and a block end: one push. Never below 0.
+      [(10, 50), (11, 46), (14, 46), (15, 0)],
+    );
+  });
+
   group('capacityLeft', () {
     test('spends the morning Capacity and books the rest of the day', () {
       final c = capacityLeft(morning: 72, effortSoFar: 31, demand: 23);

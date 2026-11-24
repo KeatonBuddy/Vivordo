@@ -84,6 +84,30 @@ exports.sendDayRecordPushes = onSchedule({
   console.log("Day record pushes sent", {sent});
 });
 
+// Each minute: the Capacity Live Activity updates that are due, for phones
+// where the app is closed (functions/capacity_activity.js).
+exports.sendCapacityActivityUpdates = onSchedule({
+  schedule: "* * * * *",
+  timeZone: "UTC",
+}, async () => {
+  const {sendCapacityActivityUpdates} = require("./capacity_activity");
+  const sent = await sendCapacityActivityUpdates(
+      admin.firestore(), admin.messaging());
+  if (sent) console.log("Capacity activity updates sent", {sent});
+});
+
+// Hourly: starts the Capacity Live Activity where it's morning and the
+// day's Capacity is in (functions/capacity_activity.js).
+exports.startCapacityActivities = onSchedule({
+  schedule: "0 * * * *",
+  timeZone: "UTC",
+}, async () => {
+  const {startCapacityActivities} = require("./capacity_activity");
+  const started = await startCapacityActivities(
+      admin.firestore(), admin.messaging());
+  if (started) console.log("Capacity activities started", {started});
+});
+
 // Capacity (docs/scores.md §4): recalculated only when a day's sleep, HRV,
 // resting heart rate or check-in changes (and for the next 3 days when the
 // day's heart-rate load changes), Effort (§3) only when its

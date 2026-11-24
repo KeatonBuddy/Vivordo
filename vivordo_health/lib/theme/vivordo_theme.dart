@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../src/services/home_widget_service.dart';
 import '../src/utils/units.dart';
 
 export '../src/utils/units.dart';
@@ -369,6 +370,12 @@ class ThemeController extends ChangeNotifier {
           _setMode(nextMode);
           _setShowScoreNumbers(preferences?['showScoreNumbers'] != false);
           _setUnits(Units.fromPreferences(preferences?['units'], _deviceUnits));
+          // Here because this is the app's one listener on the profile.
+          unawaited(
+            HomeWidgetService.setCapacityActivityEnabled(
+              preferences?['capacityLiveActivity'] != false,
+            ),
+          );
         });
   }
 

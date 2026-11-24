@@ -94,6 +94,7 @@ void main() async {
   // iPhone Duo hinge; returns at once on every other phone.
   unawaited(DuoHinge.start());
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  unawaited(HomeWidgetService.watchCapacityActivityTokens());
   FirebaseAuth.instance.authStateChanges().listen((user) {
     // Signed in (including at launch): save any check-ins tapped on the Mood
     // widget. Signed out: stop the widget taking them.

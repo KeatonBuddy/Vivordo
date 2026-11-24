@@ -314,6 +314,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     ]) {
       source.addListener(_publishCapacityLeft);
     }
+    _tomorrowPrioritySnapshot.addListener(_publishCapacityLeft);
     _connectBriefMetrics(_priorityDay);
     _connectPriorities();
     _loadTodayEvents();
@@ -735,12 +736,32 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         !DateUtils.isSameDay(_priorityDay, now)) {
       return;
     }
+    // Tomorrow's plan too, for the Live Activity's morning start.
+    final tomorrowPriorities = _tomorrowPrioritySnapshot.value;
+    if (tomorrowPriorities.hasData && !tomorrowPriorities.hasError) {
+      final tomorrow = _tomorrow;
+      unawaited(
+        publishCapacityPlan(
+          capacityPlan(
+            dayKey: localDayKey(tomorrow),
+            start: tomorrow,
+            wrapUp: tomorrow.add(Duration(minutes: _wrapUpMinutes)),
+            items: _effortItems(tomorrow, [
+              for (final e in _tomorrowEvents)
+                if (!e.isAllDay) e,
+            ], tomorrowPriorities.data!),
+            untimedOpen: _untimedOpen(tomorrow, tomorrowPriorities.data!),
+          ),
+        ),
+      );
+    }
+    final timed = [
+      for (final e in _events)
+        if (!e.isAllDay) e,
+    ];
     final plan = _todayPlan(
       now,
-      [
-        for (final e in _events)
-          if (!e.isAllDay) e,
-      ],
+      timed,
       priorities.data!,
       _capacitySnapshot.value.data?.score ??
           _briefSnapshot.value.data?.capacity.score,
@@ -757,6 +778,9 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           wrapUp: DateUtils.dateOnly(
             now,
           ).add(Duration(minutes: _wrapUpMinutes)),
+        ),
+        capacityBlocks(
+          _effortItems(DateUtils.dateOnly(now), timed, priorities.data!),
         ),
       ),
     );

@@ -15,6 +15,7 @@ struct VivordoLiveActivitiesBundle: WidgetBundle {
       DayDashboardWidget()
     }
     WorkoutLiveActivity()
+    CapacityLiveActivity()
   }
 }
 
@@ -2071,5 +2072,309 @@ private struct MoodWidgetView: View {
     .padding(12)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .widgetURL(URL(string: "com.vivordo.health://widget/home"))
+  }
+}
+
+// MARK: - Capacity Live Activity
+
+/// My Day's Capacity left on the Lock Screen and in the Dynamic Island, over
+/// today's timed plan coloured by how draining each stretch is. The app
+/// starts and updates it (CapacityLiveActivityManager in AppDelegate.swift);
+/// between updates iOS moves the elapsed fill and the countdown itself.
+private struct CapacityLiveActivity: Widget {
+  var body: some WidgetConfiguration {
+    ActivityConfiguration(for: CapacityActivityAttributes.self) { context in
+      CapacityActivityCard(state: context.state)
+        .padding(16)
+        .activityBackgroundTint(Color(red: 0.055, green: 0.050, blue: 0.085))
+        .activitySystemActionForegroundColor(.white)
+        .widgetURL(CapacityActivityStyle.url)
+    } dynamicIsland: { context in
+      let state = context.state
+      let next = state.upNext(at: Date())
+      return DynamicIsland {
+        DynamicIslandExpandedRegion(.leading) {
+          CapacityActivityRing(state: state, size: 44, lineWidth: 5)
+            .padding(.leading, 4)
+        }
+        DynamicIslandExpandedRegion(.center) {
+          VStack(alignment: .leading, spacing: 1) {
+            Text("Capacity left").font(.subheadline.weight(.semibold))
+            CapacityActivityTonight(state: state)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // What's next sits in a full-width row: the trailing region beside
+        // the camera is too narrow for "in 25 minutes".
+        DynamicIslandExpandedRegion(.bottom) {
+          VStack(spacing: 8) {
+            CapacityActivityNext(block: next, row: true)
+            CapacityActivityTimeline(state: state, hours: false)
+          }
+          .padding(.horizontal, 4)
+        }
+      } compactLeading: {
+        HStack(spacing: 5) {
+          CapacityActivityRing(state: state, size: 18, lineWidth: 3, number: false)
+          Text("\(state.left)")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(CapacityActivityStyle.capacity)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Capacity \(state.left) left")
+      } compactTrailing: {
+        // Up next: a dot in its colour, then a timer iOS ticks to its start
+        // (the start time when that's over an hour off), "Now" while it's
+        // on, "Clear" when nothing else is booked.
+        let now = Date()
+        let color = next.map { CapacityActivityStyle.color($0.level) } ?? VivordoWidgetPalette.mint
+        HStack(spacing: 5) {
+          Circle().fill(color).frame(width: 7, height: 7)
+          Group {
+            if let next, next.start > now {
+              if next.start.timeIntervalSince(now) > 3_600 {
+                Text(next.start, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+              } else {
+                // A timer text takes all the width it's offered, so it gets
+                // just enough for "9:59" or "59:59" to sit next to the dot.
+                Text(timerInterval: now...next.start, countsDown: true)
+                  .monospacedDigit()
+                  .multilineTextAlignment(.trailing)
+                  .frame(maxWidth: next.start.timeIntervalSince(now) < 600 ? 30 : 40)
+              }
+            } else {
+              Text(next == nil ? "Clear" : "Now")
+            }
+          }
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(color)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+          next.map {
+            $0.start <= now
+              ? "Now: \($0.title)"
+              : "Next: \($0.title) at \($0.start.formatted(date: .omitted, time: .shortened))"
+          } ?? "Nothing else booked"
+        )
+      } minimal: {
+        Text("\(state.left)")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(CapacityActivityStyle.capacity)
+          .accessibilityLabel("Capacity \(state.left) left")
+      }
+      .widgetURL(CapacityActivityStyle.url)
+      .keylineTint(CapacityActivityStyle.capacity)
+    }
+  }
+}
+
+private enum CapacityActivityStyle {
+  static let url = URL(string: "com.vivordo.health://widget/myday")
+  static let capacity = VivordoWidgetPalette.darkModePurple
+  static let secondary = Color(white: 0.71)
+
+  /// The app's Demand blue for moderate, a quieter one for light, amber
+  /// for heavy and mint for rest. Always on a dark card.
+  static func color(_ level: String) -> Color {
+    switch level {
+    case "rest": return VivordoWidgetPalette.mint
+    case "light": return Color(red: 0.36, green: 0.44, blue: 0.66)
+    case "heavy": return Color(red: 1.00, green: 0.71, blue: 0.28)
+    default: return Color(red: 0.50, green: 0.65, blue: 1.00)
+    }
+  }
+
+  static func tonight(_ state: CapacityActivityAttributes.ContentState) -> String {
+    state.byTonight < 0 ? "Short by \(-state.byTonight) tonight" : "\(state.byTonight) by tonight"
+  }
+}
+
+private struct CapacityActivityRing: View {
+  let state: CapacityActivityAttributes.ContentState
+  let size: CGFloat
+  let lineWidth: CGFloat
+  var number = true
+
+  var body: some View {
+    ZStack {
+      Circle().stroke(CapacityActivityStyle.capacity.opacity(0.25), lineWidth: lineWidth)
+      Circle()
+        .trim(from: 0, to: min(1, max(0, Double(state.left) / Double(max(state.morning, 1)))))
+        .stroke(CapacityActivityStyle.capacity, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+      if number {
+        Text("\(state.left)")
+          .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
+          .foregroundStyle(.white)
+          .minimumScaleFactor(0.6)
+      }
+    }
+    .frame(width: size, height: size)
+    .padding(lineWidth / 2)
+    .accessibilityHidden(true)
+  }
+}
+
+private struct CapacityActivityTonight: View {
+  let state: CapacityActivityAttributes.ContentState
+
+  var body: some View {
+    Text(CapacityActivityStyle.tonight(state))
+      .font(.caption)
+      .foregroundStyle(state.byTonight < 0 ? CapacityActivityStyle.color("heavy") : CapacityActivityStyle.secondary)
+      .lineLimit(1)
+  }
+}
+
+/// What's on, or what's next and how soon, in that block's colour.
+private struct CapacityActivityNext: View {
+  let block: CapacityActivityAttributes.Block?
+  /// One line across the full width (title, then when), for the Dynamic
+  /// Island; else stacked on the trailing side of the Lock Screen card.
+  var row = false
+
+  var body: some View {
+    let time = (block.map(when) ?? Text("Clear"))
+      .font((row ? Font.subheadline : .headline).weight(.semibold))
+      .foregroundStyle(block.map { CapacityActivityStyle.color($0.level) } ?? VivordoWidgetPalette.mint)
+      .multilineTextAlignment(.trailing)
+    let title = Text(block?.title ?? "Nothing else booked")
+      .font(row ? .subheadline : .caption)
+      .foregroundStyle(CapacityActivityStyle.secondary)
+    Group {
+      if row {
+        HStack(spacing: 8) {
+          title
+          Spacer(minLength: 8)
+          time.layoutPriority(1)
+        }
+      } else {
+        VStack(alignment: .trailing, spacing: 1) {
+          time
+          title
+        }
+        .frame(maxWidth: 132, alignment: .trailing)
+      }
+    }
+    .lineLimit(1)
+  }
+
+  /// "Now" while it's on, a countdown iOS keeps ticking inside the hour
+  /// before, and the start time further out.
+  private func when(_ block: CapacityActivityAttributes.Block) -> Text {
+    let now = Date()
+    if block.start <= now { return Text("Now") }
+    if block.start.timeIntervalSince(now) > 3_600 { return Text(block.start, style: .time) }
+    return Text(
+      .currentDate,
+      format: .reference(
+        to: block.start,
+        allowedFields: [.minute],
+        maxFieldCount: 1,
+        thresholdField: .minute
+      )
+    )
+  }
+}
+
+/// Today's plan as blocks on a bar, everything one thickness. The lighter
+/// fill is the day so far: a timer progress bar, so iOS keeps its edge at
+/// now without the app.
+private struct CapacityActivityTimeline: View {
+  let state: CapacityActivityAttributes.ContentState
+  var hours = true
+
+  private static let thickness: CGFloat = 12
+
+  var body: some View {
+    let now = Date()
+    let span = state.span(on: now)
+    let length = span.upperBound.timeIntervalSince(span.lowerBound)
+    let at = { (date: Date) in
+      min(1, max(0, date.timeIntervalSince(span.lowerBound) / length))
+    }
+    VStack(spacing: 5) {
+      GeometryReader { geo in
+        ZStack(alignment: .leading) {
+          ProgressView(timerInterval: span, countsDown: false) {
+            EmptyView()
+          } currentValueLabel: {
+            EmptyView()
+          }
+          .progressViewStyle(.linear)
+          .tint(.white.opacity(0.28))
+          .scaleEffect(x: 1, y: Self.thickness / 4, anchor: .center)
+          ForEach(state.blocks, id: \.self) { block in
+            let x = at(block.start) * geo.size.width
+            Capsule()
+              .fill(CapacityActivityStyle.color(block.level))
+              .opacity(block.end <= now ? 0.4 : 1)
+              .frame(width: max(5, at(block.end) * geo.size.width - x), height: Self.thickness)
+              .offset(x: x)
+          }
+        }
+        .frame(height: Self.thickness)
+        .clipShape(Capsule())
+      }
+      .frame(height: Self.thickness)
+      if hours {
+        GeometryReader { geo in
+          let count = Int(length / 3_600)
+          let step = max(1, Int((Double(count) / 5).rounded(.up)))
+          ForEach(Array(stride(from: 0, through: count, by: step)), id: \.self) { offset in
+            let date = span.lowerBound.addingTimeInterval(Double(offset) * 3_600)
+            Text(date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)))
+              .font(.system(size: 11))
+              .foregroundStyle(Color(white: 0.56))
+              .fixedSize()
+              .position(
+                x: min(geo.size.width - 6, max(6, Double(offset) / Double(max(count, 1)) * geo.size.width)),
+                y: 7
+              )
+          }
+        }
+        .frame(height: 14)
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+private struct CapacityActivityCard: View {
+  let state: CapacityActivityAttributes.ContentState
+
+  var body: some View {
+    let next = state.upNext(at: Date())
+    VStack(spacing: 12) {
+      HStack(spacing: 12) {
+        CapacityActivityRing(state: state, size: 50, lineWidth: 6)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Capacity left")
+            .font(.headline)
+            .foregroundStyle(.white)
+          // One line where it fits beside what's next, else two.
+          ViewThatFits(in: .horizontal) {
+            Text("\(state.morning) this morning · \(CapacityActivityStyle.tonight(state))")
+            Text("\(state.morning) this morning\n\(CapacityActivityStyle.tonight(state))")
+          }
+          .font(.caption)
+          .foregroundStyle(state.byTonight < 0 ? CapacityActivityStyle.color("heavy") : CapacityActivityStyle.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        CapacityActivityNext(block: next)
+      }
+      CapacityActivityTimeline(state: state)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(label(next))
+  }
+
+  private func label(_ next: CapacityActivityAttributes.Block?) -> String {
+    let base = "Capacity \(state.left) left, started at \(state.morning), \(CapacityActivityStyle.tonight(state))."
+    guard let next else { return base + " Nothing else booked." }
+    let time = next.start.formatted(date: .omitted, time: .shortened)
+    return base + (next.start <= Date() ? " Now: \(next.title)." : " Next: \(next.title) at \(time).")
   }
 }

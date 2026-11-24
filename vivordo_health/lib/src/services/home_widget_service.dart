@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
@@ -224,6 +225,7 @@ class HomeWidgetService {
   static Future<void> _publishCapacityLeft(
     CapacityLeft live,
     List<({DateTime at, double left})> path,
+    List<CapacityBlock> blocks,
   ) async {
     if (!Platform.isIOS) return;
     DeskGlance.capacityLeft.value = live.left.round();
@@ -233,7 +235,7 @@ class HomeWidgetService {
     // Minute-to-minute rebuilds only send when a number moves.
     final signature =
         '$day|${live.morning}|${values.join(',')}|'
-        '${live.byTonight.round()}';
+        '${live.byTonight.round()}|$blocks';
     if (_lastCapacityLeftSignature == signature) return;
     _lastCapacityLeftSignature = signature;
     try {
@@ -243,11 +245,228 @@ class HomeWidgetService {
         'capacityLeftTimes': times,
         'capacityLeftValues': values,
         'capacityByTonight': live.byTonight.round(),
+        // The Capacity Live Activity's timeline (AppDelegate.swift).
+        'capacityBlocks': [
+          for (final b in blocks)
+            {
+              'title': b.title,
+              'startAt': b.start.millisecondsSinceEpoch,
+              'endAt': b.end.millisecondsSinceEpoch,
+              'level': b.level,
+            },
+        ],
       });
+      unawaited(_scheduleCapacityPushes(path, blocks));
     } on MissingPluginException {
       // iOS builds only.
     } on PlatformException catch (error) {
       debugPrint('Capacity left update failed: ${error.message}');
+    }
+  }
+
+  static CollectionReference<Map<String, dynamic>>? _liveActivities() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid == null
+        ? null
+        : FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .collection('live_activities');
+  }
+
+  static bool? _capacityActivityEnabled;
+
+  /// Settings' "Capacity on Lock Screen" switch (preferences
+  /// .capacityLiveActivity, on unless false). Off ends the Live Activity and
+  /// removes what the server holds for it.
+  static Future<void> setCapacityActivityEnabled(bool enabled) async {
+    if (!Platform.isIOS || _capacityActivityEnabled == enabled) return;
+    final wasOn = _capacityActivityEnabled;
+    _capacityActivityEnabled = enabled;
+    try {
+      await _channel.invokeMethod<void>('updateSnapshot', {
+        'capacityActivityEnabled': enabled,
+      });
+      if (enabled) {
+        // Sent again now that they count.
+        _lastCapacityLeftSignature = null;
+        _lastCapacityPlanSignature = null;
+        if (wasOn == false) await _saveCapacityActivityTokens(_capacityTokens);
+        return;
+      }
+      // Nothing to remove on a launch that finds it already off.
+      if (wasOn == null) return;
+      final docs = _liveActivities();
+      await Future.wait([
+        if (docs != null) docs.doc('capacity').delete(),
+        if (docs != null) docs.doc('capacity_start').delete(),
+      ]);
+    } on MissingPluginException {
+      // iOS builds only.
+    } catch (error) {
+      debugPrint('Capacity Live Activity switch not applied: $error');
+    }
+  }
+
+  static String? _lastCapacityPlanSignature;
+
+  /// Tomorrow's plan, for the server to start the Capacity Live Activity in
+  /// the morning once that day's Capacity is ready, without the app being
+  /// opened (startCapacityActivities in functions/capacity_activity.js).
+  static Future<void> _publishCapacityPlan(CapacityPlan plan) async {
+    if (!Platform.isIOS || _capacityActivityEnabled == false) return;
+    final docs = _liveActivities();
+    if (docs == null) return;
+    final signature = '$plan';
+    if (_lastCapacityPlanSignature == signature) return;
+    _lastCapacityPlanSignature = signature;
+    try {
+      final fcmToken = await FirebaseMessaging.instance.getToken();
+      if (fcmToken == null) return;
+      final day = DateTime.parse(plan.day);
+      DateTime at(int hour) => DateTime(day.year, day.month, day.day, hour);
+      await docs.doc('capacity_start').set({
+        'plan': {
+          'day': plan.day,
+          'demand': plan.demand,
+          'blocks': [
+            for (final b in plan.blocks)
+              {
+                'title': b.title,
+                'startAt': Timestamp.fromDate(b.start),
+                'endAt': Timestamp.fromDate(b.end),
+                'level': b.level,
+              },
+          ],
+          'drops': [
+            for (final d in plan.drops)
+              {'at': Timestamp.fromDate(d.at), 'booked': d.booked},
+          ],
+        },
+        'fcmToken': fcmToken,
+        // 7 to 11 AM that day, as the UTC hours the server's hourly run
+        // looks for, and the offset it needs to know which day it is here.
+        'startUtcHours': [for (var h = 7; h <= 11; h++) at(h).toUtc().hour],
+        'utcOffsetMinutes': at(7).timeZoneOffset.inMinutes,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (error) {
+      _lastCapacityPlanSignature = null;
+      debugPrint('Capacity Live Activity plan not saved: $error');
+    }
+  }
+
+  static bool _watchingCapacityTokens = false;
+  static Map<String, String> _capacityTokens = const {};
+
+  /// Saves the Live Activity's push tokens whenever iOS issues one: the one
+  /// that lets the server start it, and each started activity's own, which
+  /// arrives in the background when the server's push starts it. Asks
+  /// native and waits for its answer, again and again; runs for the app's
+  /// life, from main().
+  static Future<void> watchCapacityActivityTokens() async {
+    if (!Platform.isIOS || _watchingCapacityTokens) return;
+    _watchingCapacityTokens = true;
+    var seen = '';
+    try {
+      while (true) {
+        final tokens = await _channel.invokeMapMethod<String, String>(
+          'capacityActivityTokens',
+          seen,
+        );
+        if (tokens == null) return;
+        seen = tokens['signature'] ?? '';
+        _capacityTokens = tokens;
+        await _saveCapacityActivityTokens(tokens);
+      }
+    } on MissingPluginException {
+      // iOS builds only.
+    } catch (error) {
+      debugPrint('Capacity Live Activity tokens not watched: $error');
+    } finally {
+      _watchingCapacityTokens = false;
+    }
+  }
+
+  static Future<void> _saveCapacityActivityTokens(
+    Map<String, String> tokens,
+  ) async {
+    if (_capacityActivityEnabled == false) return;
+    try {
+      // A background launch can get here before sign-in is restored.
+      if (FirebaseAuth.instance.currentUser == null) {
+        await FirebaseAuth.instance.authStateChanges().first.timeout(
+          const Duration(seconds: 10),
+        );
+      }
+      final docs = _liveActivities();
+      if (docs == null) return;
+      final start = tokens['start'];
+      final activity = tokens['activity'];
+      final fcmToken = activity == null
+          ? null
+          : await FirebaseMessaging.instance.getToken();
+      await Future.wait([
+        if (start != null)
+          docs.doc('capacity_start').set({
+            'startToken': start,
+          }, SetOptions(merge: true)),
+        // The schedule the server wrote when it started the activity is
+        // waiting for this.
+        if (activity != null && fcmToken != null)
+          docs.doc('capacity').set({
+            'token': activity,
+            'fcmToken': fcmToken,
+          }, SetOptions(merge: true)),
+      ]);
+    } catch (error) {
+      debugPrint('Capacity Live Activity tokens not saved: $error');
+    }
+  }
+
+  /// Hands the server the rest of today's steps, so it keeps the Capacity
+  /// Live Activity current while the app is closed
+  /// (functions/capacity_activity.js). The activity's own state goes along
+  /// as iOS encoded it; the server only changes what's left in it.
+  static Future<void> _scheduleCapacityPushes(
+    List<({DateTime at, double left})> path,
+    List<CapacityBlock> blocks,
+  ) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final info = await _channel.invokeMapMethod<String, String>(
+        'capacityActivityPush',
+      );
+      if (info == null) return;
+      final fcmToken = await FirebaseMessaging.instance.getToken();
+      if (fcmToken == null) return;
+      final steps = capacityPushSteps(path, blocks, DateTime.now());
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('live_activities')
+          .doc('capacity')
+          .set({
+            'token': info['token'],
+            'fcmToken': fcmToken,
+            'state': info['state'],
+            'steps': [
+              for (final s in steps)
+                {'at': Timestamp.fromDate(s.at), 'left': s.left},
+            ],
+            // What the server looks for each minute; null once it's done.
+            'nextAt': steps.isEmpty ? null : Timestamp.fromDate(steps.first.at),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+      // Today's is running: the server doesn't start another.
+      await _liveActivities()?.doc('capacity_start').set({
+        'startedDay': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+      }, SetOptions(merge: true));
+    } on MissingPluginException {
+      // iOS builds only.
+    } catch (error) {
+      debugPrint('Capacity Live Activity pushes not scheduled: $error');
     }
   }
 
@@ -515,6 +734,7 @@ class HomeWidgetService {
         'capacityLeftDay': '',
         'capacityLeftTimes': <int>[],
         'capacityLeftValues': <int>[],
+        'capacityBlocks': <Map<String, Object>>[],
         'watchWorkouts': <Map<String, Object>>[],
         'siriMeetingPatterns': <Map<String, Object>>[],
         'steps': 0,
@@ -821,11 +1041,18 @@ Future<void> publishSiriDemand({
   required bool tomorrow,
 }) => HomeWidgetService._publishDemand(demand, headline, tomorrow);
 
-/// My Day's live Capacity, for the Capacity widget, the Watch and Siri.
+/// My Day's live Capacity, for the Capacity widget, the Watch and Siri, and
+/// today's timed plan ([capacityBlocks]) for the Live Activity.
 Future<void> publishCapacityLeft(
   CapacityLeft live,
   List<({DateTime at, double left})> path,
-) => HomeWidgetService._publishCapacityLeft(live, path);
+  List<CapacityBlock> blocks,
+) => HomeWidgetService._publishCapacityLeft(live, path, blocks);
+
+/// Tomorrow's plan, for the server to start the Capacity Live Activity in
+/// the morning.
+Future<void> publishCapacityPlan(CapacityPlan plan) =>
+    HomeWidgetService._publishCapacityPlan(plan);
 
 /// Today's meetings with a heart-rate pattern, for Siri.
 Future<void> publishSiriMeetings(

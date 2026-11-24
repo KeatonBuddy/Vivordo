@@ -349,6 +349,109 @@ List<({DateTime at, double left})> capacityLeftPath({
   return path;
 }
 
+/// One stretch of today's timed plan on the Capacity Live Activity's
+/// timeline, with how draining it is: rest, light, moderate or heavy.
+typedef CapacityBlock = ({
+  String title,
+  DateTime start,
+  DateTime end,
+  String level,
+});
+
+/// Today's events and timed priorities for the Capacity Live Activity, in
+/// order. An unknown event is moderate, as it's priced ([unknownEventRating]).
+List<CapacityBlock> capacityBlocks(List<EffortItem> items) => [
+  for (final item in items)
+    if (item.event.contributesToSchedule)
+      (
+        title: item.event.title,
+        start: item.event.start,
+        end: item.event.end,
+        level: item.score.category == 'rest'
+            ? 'rest'
+            : !item.score.isKnown
+            ? 'moderate'
+            : switch (item.score.level) {
+                CognitiveLoadLevel.low => 'light',
+                CognitiveLoadLevel.moderate => 'moderate',
+                CognitiveLoadLevel.high => 'heavy',
+              },
+      ),
+]..sort((a, b) => a.start.compareTo(b.start));
+
+/// A day's timed plan as the server needs it to start the Capacity Live
+/// Activity that morning without the app (functions/capacity_activity.js):
+/// its [blocks], how much Capacity the booked hours have taken by the end
+/// of each ([drops], running total) and its Demand. None of it depends on
+/// the morning's Capacity, which the server adds.
+typedef CapacityPlan = ({
+  String day,
+  List<CapacityBlock> blocks,
+  List<({DateTime at, double booked})> drops,
+  double demand,
+});
+
+/// [CapacityPlan] for the day that starts at [start] ([dayKey]).
+CapacityPlan capacityPlan({
+  required String dayKey,
+  required DateTime start,
+  required DateTime wrapUp,
+  required List<EffortItem> items,
+  List<Object?> untimedOpen = const [],
+}) {
+  final day = buildDayEffort(
+    now: start,
+    from: start,
+    until: start.add(const Duration(days: 1)),
+    wrapUp: wrapUp,
+    items: items,
+    untimedOpen: untimedOpen,
+  );
+  // The path from a Capacity of 0 is the booked total, negated.
+  final path = capacityLeftPath(
+    day: day,
+    live: capacityLeft(morning: 0, effortSoFar: 0, demand: day.demand),
+    now: start,
+    wrapUp: wrapUp,
+  );
+  return (
+    day: dayKey,
+    blocks: capacityBlocks(items),
+    drops: [for (final p in path.skip(1)) (at: p.at, booked: -p.left)],
+    demand: day.demand,
+  );
+}
+
+/// When the Capacity Live Activity should next read differently, for the
+/// server to push while the app is closed (functions/capacity_activity.js):
+/// each later step of [path] and each start or end among [blocks] after
+/// [now], with what's left then.
+List<({DateTime at, int left})> capacityPushSteps(
+  List<({DateTime at, double left})> path,
+  List<CapacityBlock> blocks,
+  DateTime now,
+) {
+  final times = {
+    for (final p in path.skip(1)) p.at,
+    for (final b in blocks) ...[b.start, b.end],
+  }.where((t) => t.isAfter(now)).toList()..sort();
+  return [
+    // ponytail: 60 pushes a day at most; a busier plan than that loses its
+    // evening updates until the app is next opened.
+    for (final t in times.take(60))
+      (
+        at: t,
+        left: math.max(
+          0,
+          path
+              .lastWhere((p) => !p.at.isAfter(t), orElse: () => path.first)
+              .left
+              .round(),
+        ),
+      ),
+  ];
+}
+
 CapacityLeft capacityLeft({
   required int morning,
   required double effortSoFar,

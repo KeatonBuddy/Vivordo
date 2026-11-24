@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vivordo_health/src/services/calendar_service.dart';
@@ -1566,6 +1567,28 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                       onTap: () => _chooseDayWrapUp(dayWrapUp),
                     ),
+                    if (defaultTargetPlatform == TargetPlatform.iOS)
+                      _SettingsRow(
+                        leading: const _IconBadge(
+                          CupertinoIcons.lock_fill,
+                          VivordoTheme.brand,
+                        ),
+                        title: 'Capacity on Lock Screen',
+                        subtitle:
+                            'Today’s Capacity and plan as a Live Activity, '
+                            'kept up to date through the day',
+                        trailing: AppSwitch(
+                          value: preferences['capacityLiveActivity'] != false,
+                          onChanged: (value) => _setPreferenceWith(
+                            () => FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(snapshot.data!.id)
+                                .update({
+                                  'preferences.capacityLiveActivity': value,
+                                }),
+                          ),
+                        ),
+                      ),
                     // Also asked in setup after onboarding; this is where it
                     // stays once Home's setup card is gone.
                     _SettingsRow(
