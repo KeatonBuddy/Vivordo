@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:intl/intl.dart';
@@ -315,6 +316,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       source.addListener(_publishCapacityLeft);
     }
     _tomorrowPrioritySnapshot.addListener(_publishCapacityLeft);
+    unawaited(_loadReveal());
     _connectBriefMetrics(_priorityDay);
     _connectPriorities();
     _loadTodayEvents();
@@ -324,6 +326,35 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   }
 
   bool? _capacityProvisional;
+
+  // The day the brief's morning reveal last played on this device. Until
+  // it's been read, no reveal plays.
+  static const _revealStorage = FlutterSecureStorage();
+  static const _revealKey = 'capacity_reveal_day';
+  String? _revealedDay;
+  bool _revealLoaded = false;
+
+  Future<void> _loadReveal() async {
+    final String? day;
+    try {
+      day = await _revealStorage.read(key: _revealKey);
+    } catch (_) {
+      return; // No storage (tests): the brief just shows.
+    }
+    if (mounted) {
+      setState(() {
+        _revealedDay = day;
+        _revealLoaded = true;
+      });
+    }
+  }
+
+  void _revealDone(String day) {
+    setState(() => _revealedDay = day);
+    unawaited(
+      _revealStorage.write(key: _revealKey, value: day).catchError((_) {}),
+    );
+  }
 
   /// With the calendar and priorities, what Effort so far needs (as Home's
   /// Your day counts it): today's workouts and usual calories, and Health's
@@ -1966,6 +1997,23 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                           : capacityEmpty?.label ?? capacityNote,
                       capacityEmptyIcon: capacityEmpty?.icon,
                       capacityLeft: live,
+                      // The day's first look at a Capacity that has last
+                      // night's sleep in it.
+                      reveal:
+                          _revealLoaded &&
+                              _screenActive &&
+                              _revealedDay != localDayKey(today) &&
+                              live != null &&
+                              server != null &&
+                              !server.provisional
+                          ? (
+                              inputs: server.inputs,
+                              aboveUsual: server.usual == null
+                                  ? null
+                                  : (server.score - server.usual!).round(),
+                              onDone: () => _revealDone(localDayKey(today)),
+                            )
+                          : null,
                       evening:
                           evening &&
                               shown &&

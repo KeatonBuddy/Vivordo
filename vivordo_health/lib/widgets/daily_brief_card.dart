@@ -2,8 +2,36 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../src/utils/day_effort.dart';
+
+/// The brief's morning reveal: what fed today's Capacity ([inputs], a few
+/// words each), how it compares with your usual, and what to do when it
+/// has played or been skipped.
+typedef BriefReveal = ({
+  List<String> inputs,
+  int? aboveUsual,
+  VoidCallback onDone,
+});
+
+/// The reveal's beats, as fractions of its 4.8 seconds.
+abstract final class _Reveal {
+  static const duration = Duration(milliseconds: 4800);
+  // The inputs appear one by one,
+  static const chipEvery = .08, chipFirst = .05, fade = .07;
+  // the ring fills as the number counts up,
+  static const fillFrom = .333, fillTo = .646;
+  // the brief's own headline and summary take over,
+  static const swap = .729;
+  // then what's booked is marked on the ring and the figures follow.
+  static const bookedFrom = .833, bookedTo = .979;
+  static const figureFirst = .854, figureEvery = .054;
+  static const usualUntil = .94;
+
+  static double phase(double t, double from, double to) =>
+      ((t - from) / (to - from)).clamp(0.0, 1.0);
+}
 
 /// Where the brief's sun sits at [time], as fractions of the landscape: it
 /// rises bottom-left at 6 AM, peaks around 1 PM and sets bottom-right at
@@ -38,7 +66,12 @@ class DailyBriefCard extends StatelessWidget {
     this.evening,
     this.compact = false,
     this.onOpen,
+    this.reveal,
   });
+
+  /// Plays the morning reveal over the brief, once: needs [capacityLeft],
+  /// and isn't for words mode. My Day passes it for the day's first look.
+  final BriefReveal? reveal;
 
   /// A one-line strip: the headline and what's left. On an unfolded iPhone
   /// Duo the timeline has the pane, and a tap ([onOpen]) shows the brief
@@ -168,163 +201,343 @@ class DailyBriefCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => compact
       ? _buildCompact()
-      : Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: _decoration,
-          child: Stack(
-            children: [
-              Positioned(
-                right: 0,
-                top: 0,
-                width: 210,
-                height: 180,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: CustomPaint(
-                      painter: _BriefLandscape(
-                        briefSunPosition(now ?? DateTime.now()),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      : reveal != null && capacityLeft != null && words == null
+      ? _BriefRevealPlayer(this)
+      : _buildFull(context, null);
+
+  /// The headline, or the greeting until the reveal ([t], null when not
+  /// playing) hands over to it.
+  Widget _headline(double? t) {
+    final greeting = t != null && t < _Reveal.swap;
+    final hour = (now ?? DateTime.now()).hour;
+    final text = Text(
+      greeting
+          ? hour < 12
+                ? 'Good morning'
+                : hour < 17
+                ? 'Good afternoon'
+                : 'Good evening'
+          : headline,
+      key: ValueKey(greeting),
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 22,
+        height: 1.15,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    return t == null ? text : _RevealSwitch(text);
+  }
+
+  /// The summary and the day's action, or during the reveal the inputs
+  /// that fed the score.
+  Widget _summary(double? t) {
+    final settled = Column(
+      key: const ValueKey('summary'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          summary,
+          style: const TextStyle(
+            color: Color(0xFFF1ECFF),
+            fontSize: 15,
+            height: 1.45,
+          ),
+        ),
+        if (action case final action?) ...[const SizedBox(height: 12), action],
+      ],
+    );
+    if (t == null) return settled;
+    final inputs = reveal?.inputs ?? const <String>[];
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topLeft,
+      child: _RevealSwitch(
+        t >= _Reveal.swap
+            ? settled
+            : ConstrainedBox(
+                key: const ValueKey('inputs'),
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    const Text(
-                      'Your daily brief',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      headline,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        height: 1.15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      summary,
-                      style: const TextStyle(
-                        color: Color(0xFFF1ECFF),
-                        fontSize: 15,
-                        height: 1.45,
-                      ),
-                    ),
-                    if (action case final action?) ...[
-                      const SizedBox(height: 12),
-                      action,
-                    ],
-                    const SizedBox(height: 16),
-                    const Divider(color: Colors.white24, height: 1),
-                    const SizedBox(height: 16),
-                    if (words case final words?)
-                      Column(
-                        children: [
-                          _tappable(
-                            _BriefStateRow('Energy', words.energy),
-                            onCapacityTap,
+                    for (final (i, input) in inputs.indexed)
+                      Opacity(
+                        opacity: _Reveal.phase(
+                          t,
+                          _Reveal.chipFirst + _Reveal.chipEvery * i,
+                          _Reveal.chipFirst +
+                              _Reveal.chipEvery * i +
+                              _Reveal.fade,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
-                          const SizedBox(height: 8),
-                          _tappable(
-                            _BriefStateRow(words.loadTitle, words.load),
-                            onScheduleTap,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .16),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        ],
-                      )
-                    else if (capacityLeft case final live?)
-                      _tappable(_CapacityLeftRow(live), onCapacityTap)
-                    else if (evening case final evening?)
-                      _EveningRow(
-                        evening,
-                        onTodayTap: onCapacityTap,
-                        onTomorrowTap: onScheduleTap,
-                      )
-                    else
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final capacity = _tappable(
-                            _BriefScore(
-                              title: 'Capacity',
-                              semanticTitle: 'Daily capacity',
-                              score: capacityScore,
-                              label: capacityLabel,
-                              emptyIcon: capacityEmptyIcon,
+                          child: Text(
+                            input,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
                             ),
-                            onCapacityTap,
-                          );
-                          final schedule = _tappable(
-                            _BriefScore(
-                              title: 'Demand',
-                              semanticTitle: 'Schedule demand',
-                              score: scheduleScore,
-                              label: scheduleLabel,
-                              emptyIcon: scheduleEmptyIcon,
-                            ),
-                            onScheduleTap,
-                          );
-                          if (constraints.maxWidth < 280 ||
-                              MediaQuery.textScalerOf(context).scale(12) > 19) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                capacity,
-                                const SizedBox(height: 12),
-                                schedule,
-                              ],
-                            );
-                          }
-                          return Row(
-                            children: [
-                              Expanded(child: capacity),
-                              const SizedBox(width: 10),
-                              Expanded(child: schedule),
-                            ],
-                          );
-                        },
-                      ),
-                    const SizedBox(height: 12),
-                    InkWell(
-                      onTap: onDetails,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              CupertinoIcons.info,
-                              color: Color(0xFFE8E0FF),
-                              size: 15,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                footer,
-                                style: const TextStyle(
-                                  color: Color(0xFFE8E0FF),
-                                  fontSize: 12,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildFull(BuildContext context, double? t) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: _decoration,
+    child: Stack(
+      children: [
+        Positioned(
+          right: 0,
+          top: 0,
+          width: 210,
+          height: 180,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: CustomPaint(
+                painter: _BriefLandscape(
+                  briefSunPosition(now ?? DateTime.now()),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your daily brief',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _headline(t),
+              const SizedBox(height: 12),
+              _summary(t),
+              const SizedBox(height: 16),
+              const Divider(color: Colors.white24, height: 1),
+              const SizedBox(height: 16),
+              if (words case final words?)
+                Column(
+                  children: [
+                    _tappable(
+                      _BriefStateRow('Energy', words.energy),
+                      onCapacityTap,
+                    ),
+                    const SizedBox(height: 8),
+                    _tappable(
+                      _BriefStateRow(words.loadTitle, words.load),
+                      onScheduleTap,
                     ),
                   ],
+                )
+              else if (capacityLeft case final live?)
+                _tappable(
+                  _CapacityLeftRow(
+                    live,
+                    reveal: t,
+                    aboveUsual: reveal?.aboveUsual,
+                  ),
+                  onCapacityTap,
+                )
+              else if (evening case final evening?)
+                _EveningRow(
+                  evening,
+                  onTodayTap: onCapacityTap,
+                  onTomorrowTap: onScheduleTap,
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final capacity = _tappable(
+                      _BriefScore(
+                        title: 'Capacity',
+                        semanticTitle: 'Daily capacity',
+                        score: capacityScore,
+                        label: capacityLabel,
+                        emptyIcon: capacityEmptyIcon,
+                      ),
+                      onCapacityTap,
+                    );
+                    final schedule = _tappable(
+                      _BriefScore(
+                        title: 'Demand',
+                        semanticTitle: 'Schedule demand',
+                        score: scheduleScore,
+                        label: scheduleLabel,
+                        emptyIcon: scheduleEmptyIcon,
+                      ),
+                      onScheduleTap,
+                    );
+                    if (constraints.maxWidth < 280 ||
+                        MediaQuery.textScalerOf(context).scale(12) > 19) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          capacity,
+                          const SizedBox(height: 12),
+                          schedule,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: capacity),
+                        const SizedBox(width: 10),
+                        Expanded(child: schedule),
+                      ],
+                    );
+                  },
+                ),
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: onDetails,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        CupertinoIcons.info,
+                        color: Color(0xFFE8E0FF),
+                        size: 15,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          footer,
+                          style: const TextStyle(
+                            color: Color(0xFFE8E0FF),
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-        );
+        ),
+      ],
+    ),
+  );
+}
+
+/// Cross-fades the reveal's greeting and inputs into the brief's own text,
+/// both kept to the left edge.
+class _RevealSwitch extends StatelessWidget {
+  const _RevealSwitch(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 350),
+    layoutBuilder: (current, previous) =>
+        Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
+    child: child,
+  );
+}
+
+/// Plays [DailyBriefCard.reveal] once over the brief: a tap skips to the
+/// end, and Reduce Motion skips it altogether.
+class _BriefRevealPlayer extends StatefulWidget {
+  const _BriefRevealPlayer(this.card);
+
+  final DailyBriefCard card;
+
+  @override
+  State<_BriefRevealPlayer> createState() => _BriefRevealPlayerState();
+}
+
+class _BriefRevealPlayerState extends State<_BriefRevealPlayer>
+    with SingleTickerProviderStateMixin {
+  late final _controller =
+      AnimationController(vsync: this, duration: _Reveal.duration)
+        ..addListener(_feel)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _finish();
+        });
+  var _started = false, _finished = false, _landed = false;
+  var _ticks = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _finish());
+    } else {
+      _controller.forward();
+    }
+  }
+
+  /// Soft ticks as the ring fills, one firmer tap as the number lands.
+  void _feel() {
+    final t = _controller.value;
+    final fill = _Reveal.phase(t, _Reveal.fillFrom, _Reveal.fillTo);
+    final tick = (fill * 8).floor();
+    if (tick > _ticks && fill < 1) HapticFeedback.selectionClick();
+    _ticks = tick;
+    if (!_landed && t >= _Reveal.fillTo && !_finished) {
+      _landed = true;
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _finish() {
+    if (_finished || !mounted) return;
+    _finished = true;
+    widget.card.reveal?.onDone();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () {
+      _controller
+        ..stop()
+        ..value = 1;
+      _finish();
+    },
+    // The card's own taps wait until it has settled.
+    child: AbsorbPointer(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) =>
+            widget.card._buildFull(context, _controller.value),
+      ),
+    ),
+  );
 }
 
 enum BriefTone { good, usual, low }
@@ -638,9 +851,48 @@ class _BriefLandscape extends CustomPainter {
 /// free (white), booked (lilac) and spent (the track), with the numbers
 /// beside it. Booked turns amber when the plan needs more than is left.
 class _CapacityLeftRow extends StatelessWidget {
-  const _CapacityLeftRow(this.live);
+  const _CapacityLeftRow(this.live, {this.reveal, this.aboveUsual});
 
   final CapacityLeft live;
+
+  /// How far the morning reveal has played (0–1); null when it isn't.
+  final double? reveal;
+
+  /// Today's Capacity against your usual, shown as it lands in the reveal.
+  final int? aboveUsual;
+
+  Widget _ring(double shownLeft, double shownBooked) => SizedBox(
+    width: 76,
+    height: 76,
+    child: CustomPaint(
+      painter: _CapacityRingPainter(
+        morning: live.morning.toDouble(),
+        left: shownLeft,
+        booked: shownBooked,
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${shownLeft.round()}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                height: 1,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            const Text(
+              'left',
+              style: TextStyle(color: Color(0xFFE8E0FF), fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   static const _free = Colors.white;
   static const _booked = Color(0xFFD0A5FF);
@@ -672,50 +924,29 @@ class _CapacityLeftRow extends StatelessWidget {
       child: ExcludeSemantics(
         child: Row(
           children: [
-            // Glides when Effort or the plan moves it; the first value
-            // shows as is.
-            TweenAnimationBuilder<double>(
-              tween: Tween(end: math.max(0, live.left).toDouble()),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 450),
-              curve: Curves.easeOutCubic,
-              builder: (context, shownLeft, _) => SizedBox(
-                width: 76,
-                height: 76,
-                child: CustomPaint(
-                  painter: _CapacityRingPainter(
-                    morning: live.morning.toDouble(),
-                    left: shownLeft,
-                    booked: live.booked,
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${shownLeft.round()}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            height: 1,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const Text(
-                          'left',
-                          style: TextStyle(
-                            color: Color(0xFFE8E0FF),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+            if (reveal case final t?)
+              // The reveal: it fills as the number counts up, then what's
+              // booked is marked on it.
+              _ring(
+                math.max(0, live.left) *
+                    Curves.easeOutCubic.transform(
+                      _Reveal.phase(t, _Reveal.fillFrom, _Reveal.fillTo),
                     ),
-                  ),
-                ),
+                live.booked *
+                    _Reveal.phase(t, _Reveal.bookedFrom, _Reveal.bookedTo),
+              )
+            else
+              // Glides when Effort or the plan moves it; the first value
+              // shows as is.
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: math.max(0, live.left).toDouble()),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 450),
+                curve: Curves.easeOutCubic,
+                builder: (context, shownLeft, _) =>
+                    _ring(shownLeft, live.booked),
               ),
-            ),
             const SizedBox(width: 12),
             Expanded(
               flex: 4,
@@ -730,13 +961,34 @@ class _CapacityLeftRow extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Text(
-                    'started today at ${live.morning}',
-                    style: const TextStyle(
-                      color: Color(0xFFE8E0FF),
-                      fontSize: 12,
+                  if ((reveal, aboveUsual) case (
+                    final t?,
+                    final above?,
+                  ) when t < _Reveal.usualUntil)
+                    Opacity(
+                      opacity: _Reveal.phase(
+                        t,
+                        _Reveal.fillTo,
+                        _Reveal.fillTo + _Reveal.fade,
+                      ),
+                      child: Text(
+                        above == 0
+                            ? 'about your usual'
+                            : '${above.abs()} ${above > 0 ? 'above' : 'below'} your usual',
+                        style: const TextStyle(
+                          color: Color(0xFFE8E0FF),
+                          fontSize: 12,
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      'started today at ${live.morning}',
+                      style: const TextStyle(
+                        color: Color(0xFFE8E0FF),
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -746,40 +998,51 @@ class _CapacityLeftRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (color, text) in rows)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        children: [
-                          // No dot: the line under it goes on.
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: color == null
-                                ? null
-                                : BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                    border: color == _spent
-                                        ? Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: .5,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                          ),
-                          const SizedBox(width: 7),
-                          Flexible(
-                            child: Text(
-                              text,
-                              style: TextStyle(
-                                color: color == null ? _over : Colors.white,
-                                fontSize: 12,
+                  for (final (i, (color, text)) in rows.indexed)
+                    Opacity(
+                      opacity: reveal == null
+                          ? 1
+                          : _Reveal.phase(
+                              reveal!,
+                              _Reveal.figureFirst + _Reveal.figureEvery * i,
+                              _Reveal.figureFirst +
+                                  _Reveal.figureEvery * i +
+                                  _Reveal.fade,
+                            ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            // No dot: the line under it goes on.
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: color == null
+                                  ? null
+                                  : BoxDecoration(
+                                      color: color,
+                                      shape: BoxShape.circle,
+                                      border: color == _spent
+                                          ? Border.all(
+                                              color: Colors.white.withValues(
+                                                alpha: .5,
+                                              ),
+                                            )
+                                          : null,
+                                    ),
+                            ),
+                            const SizedBox(width: 7),
+                            Flexible(
+                              child: Text(
+                                text,
+                                style: TextStyle(
+                                  color: color == null ? _over : Colors.white,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                 ],

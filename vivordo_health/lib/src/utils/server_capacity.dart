@@ -16,6 +16,7 @@ class ServerCapacity {
     this.todayLoad,
     this.bodyNote,
     this.breakdown = const [],
+    this.inputs = const [],
   });
 
   final int score;
@@ -53,6 +54,10 @@ class ServerCapacity {
   /// What today's overnight body part was calculated without, for the
   /// Capacity explanation; null when HRV was measured.
   final String? bodyNote;
+
+  /// What fed today's score, in a few words each ([capacityInputs]), for
+  /// the brief's morning reveal.
+  final List<String> inputs;
 
   /// Each part and how much it moved today against your usual
   /// (capacityBreakdown), for the Capacity sheet.
@@ -167,6 +172,7 @@ ServerCapacity? serverCapacityFor(
     sleepNeedHours: (today['sleepNeed'] as num?)?.toDouble(),
     usual: usual,
     bodyNote: capacityBodyNote(today),
+    inputs: capacityInputs(today),
     breakdown: capacityBreakdown(
       today,
       [
@@ -185,6 +191,31 @@ ServerCapacity? serverCapacityFor(
 /// Today's Capacity without HRV says so, and what it used instead
 /// (docs/scores.md §4). Null when HRV was measured, or for a check-in-only
 /// score, which has no body part.
+/// Last night's sleep, overnight HRV against your normal and resting heart
+/// rate, as the server used them for [capacity]: only the ones it had.
+List<String> capacityInputs(Map capacity) {
+  final sleep = capacity['sleepHours'];
+  final hrv = capacity['hrv'];
+  final hrvNormal = capacity['hrvNormal'];
+  final resting = capacity['restingHr'];
+  final minutes = sleep is num ? (sleep * 60).round() : 0;
+  final hrvRatio = hrv is num && hrvNormal is num && hrvNormal > 0
+      ? hrv / hrvNormal
+      : null;
+  return [
+    if (minutes > 0)
+      'Sleep ${minutes ~/ 60}h${minutes % 60 == 0 ? '' : ' ${minutes % 60}m'}',
+    if (hrvRatio != null)
+      'HRV ${hrvRatio > 1.05
+          ? 'above'
+          : hrvRatio < 0.95
+          ? 'below'
+          : 'about'} usual',
+    if (resting is num && capacity['restingHrIgnored'] != true)
+      'Resting HR ${resting.round()}',
+  ];
+}
+
 String? capacityBodyNote(Map capacity) {
   if (capacity['hrv'] is num) return null;
   final parts = capacity['parts'];

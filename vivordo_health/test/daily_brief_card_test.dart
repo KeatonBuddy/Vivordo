@@ -40,6 +40,90 @@ void main() {
     });
   }
 
+  group('morning reveal', () {
+    const live = (
+      morning: 72,
+      spent: 0.0,
+      left: 72.0,
+      booked: 23.0,
+      byTonight: 49.0,
+      fit: DemandFit.roomToSpare,
+    );
+    Widget card(VoidCallback onDone, {bool still = false}) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: still),
+        child: Scaffold(
+          body: DailyBriefCard(
+            headline: 'Room to spare today',
+            summary: 'You slept well.',
+            capacityScore: 72,
+            capacityLabel: '',
+            scheduleScore: 23,
+            scheduleLabel: '',
+            footer: '',
+            now: DateTime(2026, 11, 24, 8),
+            capacityLeft: live,
+            reveal: (
+              inputs: const ['Sleep 7h 12m', 'HRV above usual'],
+              aboveUsual: 6,
+              onDone: onDone,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('counts up from the inputs to the settled brief', (
+      tester,
+    ) async {
+      var done = 0;
+      await tester.pumpWidget(card(() => done++));
+      expect(find.text('Good morning'), findsOneWidget);
+      expect(find.text('Sleep 7h 12m'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('Room to spare today'), findsNothing);
+
+      // Part-way through the fill.
+      await tester.pump(const Duration(milliseconds: 2300));
+      final shown = int.parse(
+        tester.widget<Text>(find.textContaining(RegExp(r'^\d+$')).first).data!,
+      );
+      expect(shown, inInclusiveRange(1, 71));
+
+      // Landed: how it compares, before the standard line returns.
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(find.text('72'), findsOneWidget);
+      expect(find.text('6 above your usual'), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(done, 1);
+      expect(find.text('Room to spare today'), findsOneWidget);
+      expect(find.text('You slept well.'), findsOneWidget);
+      expect(find.text('started today at 72'), findsOneWidget);
+      expect(find.text('Good morning'), findsNothing);
+    });
+
+    testWidgets('a tap skips to the end', (tester) async {
+      var done = 0;
+      await tester.pumpWidget(card(() => done++));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(tester.getCenter(find.byType(DailyBriefCard)));
+      await tester.pumpAndSettle();
+      expect(done, 1);
+      expect(find.text('72'), findsOneWidget);
+      expect(find.text('Room to spare today'), findsOneWidget);
+    });
+
+    testWidgets('Reduce Motion gets the settled brief at once', (tester) async {
+      var done = 0;
+      await tester.pumpWidget(card(() => done++, still: true));
+      await tester.pump();
+      expect(done, 1);
+      expect(find.text('72'), findsOneWidget);
+      expect(find.text('Room to spare today'), findsOneWidget);
+    });
+  });
+
   testWidgets('a changed score glides there from the old one', (tester) async {
     Widget card(int? demand) => MaterialApp(
       home: Scaffold(
