@@ -611,10 +611,10 @@ class _ChallengeDetailPageState extends State<_ChallengeDetailPage> {
                     ..sort((a, b) => b.progress.compareTo(a.progress));
                   return RefreshIndicator(
                     color: _brand,
-                    onRefresh: () async {
+                    onRefresh: hapticRefresh(() async {
                       setState(() => _details = _load());
                       await _details;
-                    },
+                    }),
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
@@ -1706,7 +1707,9 @@ class _DayChartState extends State<_DayChart> {
         best = i;
       }
     }
-    if (best != _selected) setState(() => _selected = best);
+    if (best == _selected) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selected = best);
   }
 
   double _hourOf(DateTime t) {

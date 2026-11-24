@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
@@ -469,8 +470,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: SafeArea(
           child: _buildPanes(
             RefreshIndicator(
-              onRefresh: () =>
-                  _refreshHealthMetricsFromHealth(showFeedback: true),
+              onRefresh: hapticRefresh(
+                () => _refreshHealthMetricsFromHealth(showFeedback: true),
+              ),
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
@@ -1785,7 +1787,9 @@ class _AreaChartState extends State<_AreaChart>
         : (((localX - leftPad) / chartWidth) * (widget.values.length - 1))
               .round()
               .clamp(0, widget.values.length - 1);
-    if (index != _selectedIndex) setState(() => _selectedIndex = index);
+    if (index == _selectedIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selectedIndex = index);
   }
 
   @override

@@ -1471,7 +1471,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     required List<Widget> tomorrow,
   }) {
     Widget refreshing(Widget child) => RefreshIndicator(
-      onRefresh: () => _loadTodayEvents(forceRefresh: true),
+      onRefresh: hapticRefresh(() => _loadTodayEvents(forceRefresh: true)),
       child: child,
     );
     if (!DuoPose.of(context).twoPane) {

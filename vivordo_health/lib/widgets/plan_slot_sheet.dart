@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../src/services/calendar_service.dart';
@@ -287,10 +288,13 @@ class _PlanSlotSheetState extends State<_PlanSlotSheet> {
                   children: [
                     for (final p in _fits)
                       action(
-                        onTap: () => Navigator.pop<Object>(context, (
-                          priority: p,
-                          start: _start,
-                        )),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.pop<Object>(context, (
+                            priority: p,
+                            start: _start,
+                          ));
+                        },
                         trailing: 'Put here',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

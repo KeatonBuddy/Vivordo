@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/numeric_text.dart';
 import '../widgets/visible_stream_builder.dart';
 import '../widgets/contextual_insight_bar.dart';
 import '../widgets/duo_layout.dart';
@@ -931,26 +932,24 @@ class _HeroStat extends StatelessWidget {
       Flexible(
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: value,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              NumericText(
+                value,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
                 ),
-                TextSpan(
-                  text: ' $detail',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFFE8E0FF),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              Text(
+                ' $detail',
+                style: const TextStyle(fontSize: 11, color: Color(0xFFE8E0FF)),
+              ),
+            ],
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:provider/provider.dart';
+import '../widgets/numeric_text.dart';
 import '../widgets/visible_stream_builder.dart';
 import '../src/services/metrics_repository.dart';
 import '../src/utils/meeting_patterns.dart' show seriesKeyFor;
@@ -1303,7 +1304,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: child,
     );
     return refresh
-        ? RefreshIndicator(onRefresh: _refreshHome, child: scroll)
+        ? RefreshIndicator(
+            onRefresh: hapticRefresh(_refreshHome),
+            child: scroll,
+          )
         : scroll;
   }
 
@@ -1728,9 +1732,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
+                        child: NumericText(
                           shown,
-                          maxLines: 1,
                           style: TextStyle(
                             fontSize: value == null ? 13 : 15.5,
                             fontWeight: FontWeight.w800,
@@ -1938,7 +1941,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
+            child: NumericText(
               value,
               style: TextStyle(
                 fontSize: 15,

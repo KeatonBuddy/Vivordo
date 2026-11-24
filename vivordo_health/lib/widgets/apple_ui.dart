@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart' show VelocityTracker;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../theme/vivordo_theme.dart';
@@ -403,6 +404,16 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showToast(
     ToastKind.info => (null, Colors.transparent),
   };
   final shownIcon = icon ?? defaultIcon;
+  // Felt as well as seen, the way iOS marks an outcome.
+  switch (kind) {
+    case ToastKind.success:
+      HapticFeedback.successNotification();
+    case ToastKind.error:
+      HapticFeedback.errorNotification();
+    case ToastKind.offline:
+      HapticFeedback.warningNotification();
+    case ToastKind.info:
+  }
   final snackBar = SnackBar(
     // A toast with a button (Undo) gets longer, and with VoiceOver on it
     // stays until it's used or dismissed: reaching it takes time.
@@ -1355,7 +1366,9 @@ class AppSegmented<T extends Object> extends StatelessWidget {
             ? const Color(0xFF4A4952)
             : colors.card,
         onValueChanged: (selected) {
-          if (selected != null) onChanged(selected);
+          if (selected == null) return;
+          if (selected != value) HapticFeedback.selectionClick();
+          onChanged(selected);
         },
         children: {
           for (final entry in segments.entries)
@@ -1387,6 +1400,12 @@ String formDateLabel(DateTime date) {
     date.year == now.year ? 'EEE, MMM d' : 'MMM d, y',
   ).format(date);
 }
+
+/// A pull-to-refresh's [refresh] with the tap iOS gives as it lets go.
+Future<void> Function() hapticRefresh(Future<void> Function() refresh) => () {
+  HapticFeedback.mediumImpact();
+  return refresh();
+};
 
 /// A round completion check (replaces Material's square checkbox).
 class AppCheckCircle extends StatelessWidget {
@@ -1435,7 +1454,12 @@ class AppleChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppleFormRow(
     label: label,
-    onTap: onTap,
+    onTap: onTap == null
+        ? null
+        : () {
+            if (!selected) HapticFeedback.selectionClick();
+            onTap!();
+          },
     value: detail,
     trailing: SizedBox(
       width: 20,

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 
@@ -470,7 +471,10 @@ class _ScoreHistoryState extends State<ScoreHistory> {
                   today: _today,
                   usual: setup.data?.usual,
                   selected: back == _back ? _selected : null,
-                  onSelect: (i) => setState(() => _selected = i),
+                  onSelect: (i) {
+                    if (i != _selected) HapticFeedback.selectionClick();
+                    setState(() => _selected = i);
+                  },
                 ),
               ),
             ),

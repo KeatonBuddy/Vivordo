@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vivordo_health/src/services/achievement_unlock_service.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 
@@ -39,6 +40,7 @@ class _AchievementBannerState extends State<AchievementBanner>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_slide.status != AnimationStatus.dismissed || _leaving) return;
+    HapticFeedback.successNotification();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion) {
       _slide.value = 1;

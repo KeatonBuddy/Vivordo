@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:vivordo_health/widgets/apple_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
@@ -547,7 +548,9 @@ class _MoodChartState extends State<_MoodChart> {
         : (((x - left) / chartWidth) * (widget.values.length - 1))
               .round()
               .clamp(0, widget.values.length - 1);
-    if (selected != index) setState(() => selected = index);
+    if (selected == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => selected = index);
   }
 
   @override

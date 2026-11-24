@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/fitbit_service.dart';
 import 'package:vivordo_health/src/services/health_service.dart';
@@ -463,7 +464,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
 
     return RefreshIndicator(
       color: _purple,
-      onRefresh: _refreshSleepIfMissing,
+      onRefresh: hapticRefresh(_refreshSleepIfMissing),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
@@ -1243,6 +1244,7 @@ class _SleepingHeartRateChartState extends State<_SleepingHeartRateChart> {
       }
     }
     if (_selectedIndex != nearestIndex) {
+      HapticFeedback.selectionClick();
       setState(() => _selectedIndex = nearestIndex);
     }
   }

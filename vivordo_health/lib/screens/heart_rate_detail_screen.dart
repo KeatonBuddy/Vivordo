@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/whoop_ble_heart_rate_service.dart';
@@ -1131,7 +1132,9 @@ class _HeartChartState extends State<_HeartChart> {
           .round()
           .clamp(0, widget.values.length - 1);
     }
-    if (selected != index) setState(() => selected = index);
+    if (selected == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => selected = index);
   }
 
   @override

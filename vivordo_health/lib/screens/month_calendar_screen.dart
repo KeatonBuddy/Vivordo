@@ -323,7 +323,7 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
       backgroundColor: colors.page,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () => _loadEvents(forceRefresh: true),
+          onRefresh: hapticRefresh(() => _loadEvents(forceRefresh: true)),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
             children: [
