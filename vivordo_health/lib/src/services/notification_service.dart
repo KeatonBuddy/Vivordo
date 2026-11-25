@@ -122,7 +122,6 @@ class NotificationService {
     return operation;
   }
 
-  bool _dailyScanRemindersEnabled = false;
   bool _calendarCheckInReminderEnabled = true;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
   _fitnessGoalSubscription;
@@ -136,7 +135,6 @@ class NotificationService {
   }
 
   DateTime? _lastCalendarEventEnd;
-  List<int> _scanReminderMinutes = [9 * 60, 17 * 60];
 
   Future<void> configureForUser(String uid) async {
     if (_configuredUid != uid) {
@@ -157,33 +155,8 @@ class NotificationService {
         .doc(uid)
         .get();
     final preferences = snapshot.data()?['preferences'] as Map?;
-    final savedTimes =
-        (preferences?['scanReminderTimes'] as List?)
-            ?.whereType<num>()
-            .map((value) => value.toInt().clamp(0, 1439).toInt())
-            .toSet()
-            .toList() ??
-        [];
-    if (savedTimes.isNotEmpty) {
-      savedTimes.sort();
-      _scanReminderMinutes = savedTimes.take(_maxDailyScanReminders).toList();
-    } else {
-      final morning =
-          ((preferences?['scanReminderMorningMinutes'] as num?)?.toInt() ??
-                  9 * 60)
-              .clamp(0, 1439)
-              .toInt();
-      final evening =
-          ((preferences?['scanReminderEveningMinutes'] as num?)?.toInt() ??
-                  17 * 60)
-              .clamp(0, 1439)
-              .toInt();
-      _scanReminderMinutes = {morning, evening}.toList()..sort();
-    }
-    // Scan reminders are off unless switched on in Settings.
-    await setDailyScanRemindersEnabled(
-      preferences?['scanReminderEnabled'] == true,
-    );
+    // Scan reminders were retired; clear any an older build scheduled.
+    await cancelDailyScanReminder();
     await setCalendarCheckInReminderEnabled(
       preferences?['checkInReminderEnabled'] != false,
     );
@@ -213,7 +186,6 @@ class NotificationService {
     _configuredUid = null;
     await cancelPriorityReminders();
     _lastCalendarEventEnd = null;
-    _dailyScanRemindersEnabled = false;
     _calendarCheckInReminderEnabled = false;
     await _fitnessGoalSubscription?.cancel();
     _fitnessGoalSubscription = null;
@@ -230,47 +202,12 @@ class NotificationService {
     _configuredUid = null;
     await _priorityOperations;
     _lastCalendarEventEnd = null;
-    _dailyScanRemindersEnabled = false;
     _calendarCheckInReminderEnabled = false;
     await _fitnessGoalSubscription?.cancel();
     _fitnessGoalSubscription = null;
     if (kIsWeb) return;
     await _localNotificationsPlugin.cancelAll();
     await _firebaseMessaging.deleteToken();
-  }
-
-  Future<void> setDailyScanRemindersEnabled(bool enabled) async {
-    _dailyScanRemindersEnabled = enabled;
-    if (!enabled) {
-      await cancelDailyScanReminder();
-      return;
-    }
-
-    await cancelDailyScanReminder();
-    for (var index = 0; index < _scanReminderMinutes.length; index++) {
-      final minutes = _scanReminderMinutes[index];
-      await scheduleDailyScanReminder(
-        hour: minutes ~/ 60,
-        minute: minutes % 60,
-        notificationId: _dailyScanReminderBaseId + index,
-      );
-    }
-  }
-
-  Future<void> setDailyScanReminderTimes(List<int> reminderTimes) async {
-    if (reminderTimes.isEmpty) {
-      throw ArgumentError('At least one scan reminder is required.');
-    }
-    _scanReminderMinutes =
-        reminderTimes
-            .map((minutes) => minutes.clamp(0, 1439).toInt())
-            .toSet()
-            .take(_maxDailyScanReminders)
-            .toList()
-          ..sort();
-    if (_dailyScanRemindersEnabled) {
-      await setDailyScanRemindersEnabled(true);
-    }
   }
 
   Future<void> setCalendarCheckInReminderEnabled(bool enabled) async {
@@ -796,71 +733,6 @@ class NotificationService {
     debugPrint('NotificationService: Local notification shown - $title');
   }
 
-  /// Schedule a daily scan reminder notification.
-  Future<void> scheduleDailyScanReminder({
-    int hour = 9,
-    int minute = 0,
-    int notificationId = _dailyScanReminderBaseId,
-  }) async {
-    if (kIsWeb) {
-      debugPrint(
-        'NotificationService: Cannot schedule daily scan reminder on web',
-      );
-      return;
-    }
-    if (!_dailyScanRemindersEnabled) return;
-
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduledTime = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      hour,
-      minute,
-    );
-
-    if (scheduledTime.isBefore(now)) {
-      scheduledTime = scheduledTime.add(const Duration(days: 1));
-    }
-
-    const DarwinNotificationDetails iOSDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-      presentBanner: true,
-      presentList: true,
-    );
-
-    const NotificationDetails notificationDetails = NotificationDetails(
-      iOS: iOSDetails,
-    );
-
-    try {
-      await _localNotificationsPlugin.zonedSchedule(
-        notificationId,
-        'Time for your daily scan',
-        'Take a quick heart rate scan to keep your stress insights updated',
-        scheduledTime,
-        notificationDetails,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        matchDateTimeComponents: DateTimeComponents.time,
-        payload: '{"screen": "scan", "type": "daily_scan_reminder"}',
-      );
-    } on PlatformException catch (error) {
-      // iOS refuses to schedule while notifications are denied.
-      debugPrint('Daily scan reminder not scheduled: $error');
-      return;
-    }
-
-    debugPrint(
-      'NotificationService: Daily scan reminder $notificationId scheduled for '
-      '$scheduledTime',
-    );
-  }
-
   /// Replaces the scheduled wind-down reminders with [reminders] (the first
   /// [_maxWindDownReminders]); any already past are skipped.
   Future<void> scheduleWindDownReminders(
@@ -1001,14 +873,13 @@ class NotificationService {
     }
   }
 
-  /// Cancel the daily scan reminder notification.
+  /// Cancels the retired daily scan reminders (ids 1001–1010).
   Future<void> cancelDailyScanReminder() async {
     if (kIsWeb) return;
 
     for (var index = 0; index < _maxDailyScanReminders; index++) {
       await _localNotificationsPlugin.cancel(_dailyScanReminderBaseId + index);
     }
-    debugPrint('NotificationService: Daily scan reminder canceled');
   }
 
   /// Schedule a check-in when today's final calendar event ends.

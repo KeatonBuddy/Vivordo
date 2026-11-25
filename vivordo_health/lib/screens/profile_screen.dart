@@ -53,7 +53,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _isUpdatingOutlookCalendar = false;
   bool _isUpdatingFitbit = false;
   bool _isUpdatingWhoop = false;
-  bool _isUpdatingScanReminder = false;
   bool _isUpdatingCheckInReminder = false;
 
   /// iOS has Vivordo's notifications off; the switches can't deliver.
@@ -713,12 +712,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
 
-    final isScanReminder = field == 'scanReminderEnabled';
     final isCircleNotification = field == 'circleNotificationsEnabled';
     final isFitnessNotification = field == 'fitnessNotificationsEnabled';
-    final isUpdating = isScanReminder
-        ? _isUpdatingScanReminder
-        : isCircleNotification
+    final isUpdating = isCircleNotification
         ? _isUpdatingCircleNotifications
         : isFitnessNotification
         ? _isUpdatingFitnessNotifications
@@ -729,9 +725,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (enabled && !await _notificationsAllowed()) return;
 
     setState(() {
-      if (isScanReminder) {
-        _isUpdatingScanReminder = true;
-      } else if (isCircleNotification) {
+      if (isCircleNotification) {
         _isUpdatingCircleNotifications = true;
       } else if (isFitnessNotification) {
         _isUpdatingFitnessNotifications = true;
@@ -744,9 +738,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       await FirebaseFirestore.instance.collection('users').doc(uid).update({
         'preferences.$field': enabled,
       });
-      if (isScanReminder) {
-        await NotificationService().setDailyScanRemindersEnabled(enabled);
-      } else if (isFitnessNotification) {
+      if (isFitnessNotification) {
         await NotificationService().setFitnessNotificationsEnabled(enabled);
       } else if (!isCircleNotification) {
         await NotificationService().setCalendarCheckInReminderEnabled(enabled);
@@ -762,9 +754,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     } finally {
       if (mounted) {
         setState(() {
-          if (isScanReminder) {
-            _isUpdatingScanReminder = false;
-          } else if (isCircleNotification) {
+          if (isCircleNotification) {
             _isUpdatingCircleNotifications = false;
           } else if (isFitnessNotification) {
             _isUpdatingFitnessNotifications = false;
@@ -826,72 +816,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
     final suffix = hour24 >= 12 ? 'PM' : 'AM';
     return '$hour12:${minute.toString().padLeft(2, '0')} $suffix';
-  }
-
-  Future<void> _chooseScanReminderTime({
-    required List<int> reminderTimes,
-    int? index,
-  }) async {
-    final isAdding = index == null;
-    final currentMinutes = isAdding
-        ? (reminderTimes.last + 4 * 60) % (24 * 60)
-        : reminderTimes[index];
-    final selected = await showVivordoTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: currentMinutes ~/ 60,
-        minute: currentMinutes % 60,
-      ),
-      title: 'Reminder Time',
-    );
-    if (selected == null || !mounted) return;
-
-    final selectedMinutes = selected.hour * 60 + selected.minute;
-    final updatedTimes = [...reminderTimes];
-    final existingTime = index == null ? null : reminderTimes[index];
-    if (updatedTimes.contains(selectedMinutes) &&
-        existingTime != selectedMinutes) {
-      showToast(context, 'You already have a reminder at that time.');
-      return;
-    }
-    if (isAdding) {
-      updatedTimes.add(selectedMinutes);
-    } else {
-      updatedTimes[index] = selectedMinutes;
-    }
-    updatedTimes.sort();
-    await _saveScanReminderTimes(updatedTimes);
-  }
-
-  Future<void> _removeScanReminderTime(
-    List<int> reminderTimes,
-    int index,
-  ) async {
-    if (reminderTimes.length <= 1) return;
-    final updatedTimes = [...reminderTimes]..removeAt(index);
-    await _saveScanReminderTimes(updatedTimes);
-  }
-
-  Future<void> _saveScanReminderTimes(List<int> reminderTimes) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).update({
-        'preferences.scanReminderTimes': reminderTimes,
-        'preferences.scanReminderMorningMinutes': FieldValue.delete(),
-        'preferences.scanReminderEveningMinutes': FieldValue.delete(),
-      });
-      await NotificationService().setDailyScanReminderTimes(reminderTimes);
-    } catch (e) {
-      if (mounted) {
-        showToast(
-          context,
-          'Couldn’t update the reminder time.',
-          kind: ToastKind.error,
-        );
-      }
-    }
   }
 
   @override
@@ -1146,8 +1070,6 @@ class _SettingsScreenState extends State<SettingsScreen>
         final dayWrapUp =
             (preferences['dayWrapUpMinutes'] as num?)?.toInt() ??
             kDefaultDayWrapUpMinutes;
-        // Off unless switched on: most people's stress comes from a watch.
-        final scanReminderEnabled = preferences['scanReminderEnabled'] == true;
         final checkInReminderEnabled =
             preferences['checkInReminderEnabled'] != false;
         final windDownReminder = preferences['windDownReminder'] == true;
@@ -1167,26 +1089,6 @@ class _SettingsScreenState extends State<SettingsScreen>
             preferences['circleNotificationsEnabled'] != false;
         final fitnessNotificationsEnabled =
             preferences['fitnessNotificationsEnabled'] != false;
-        final savedReminderTimes =
-            (preferences['scanReminderTimes'] as List?)
-                ?.whereType<num>()
-                .map((value) => value.toInt().clamp(0, 1439).toInt())
-                .toSet()
-                .toList() ??
-            [];
-        final scanReminderTimes = savedReminderTimes.isNotEmpty
-            ? savedReminderTimes
-            : <int>[
-                ((preferences['scanReminderMorningMinutes'] as num?)?.toInt() ??
-                        9 * 60)
-                    .clamp(0, 1439)
-                    .toInt(),
-                ((preferences['scanReminderEveningMinutes'] as num?)?.toInt() ??
-                        17 * 60)
-                    .clamp(0, 1439)
-                    .toInt(),
-              ];
-        scanReminderTimes.sort();
 
         final selectedMetricCount = _selectedHealthMetrics(rawData);
         final fitbitConnected = rawData['fitbitConnected'] == true;
@@ -1352,30 +1254,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                         onTap: () =>
                             unawaited(launchUrl(Uri.parse('app-settings:'))),
                       ),
-                    Column(
-                      children: [
-                        _SettingsRow(
-                          leading: const _IconBadge(
-                            CupertinoIcons.waveform_path_ecg,
-                            VivordoTheme.brand,
-                          ),
-                          title: 'Scan reminders',
-                          subtitle:
-                              '${scanReminderTimes.length} '
-                              '${scanReminderTimes.length == 1 ? 'reminder' : 'reminders'} '
-                              'each day',
-                          trailing: AppSwitch(
-                            value: scanReminderEnabled,
-                            onChanged: (value) => _updateReminderPreference(
-                              field: 'scanReminderEnabled',
-                              enabled: value,
-                            ),
-                          ),
-                        ),
-                        if (scanReminderEnabled)
-                          _reminderChips(scanReminderTimes),
-                      ],
-                    ),
                     _SettingsRow(
                       leading: const _IconBadge(
                         CupertinoIcons.chat_bubble,
@@ -2102,65 +1980,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Widget _reminderChips(List<int> reminderTimes) => Padding(
-    padding: const EdgeInsets.fromLTRB(60, 0, 14, 14),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (var index = 0; index < reminderTimes.length; index++)
-            _TimeChip(
-              _formatReminderTime(reminderTimes[index]),
-              semanticsLabel:
-                  'Scan reminder at ${_formatReminderTime(reminderTimes[index])}',
-              onTap: () => _showReminderTimeActions(reminderTimes, index),
-            ),
-          if (reminderTimes.length < 10)
-            _TimeChip(
-              '+ Add',
-              accent: true,
-              semanticsLabel: 'Add a scan reminder',
-              onTap: () =>
-                  _chooseScanReminderTime(reminderTimes: reminderTimes),
-            ),
-        ],
-      ),
-    ),
-  );
-
-  /// Change or remove one reminder. At least one reminder must stay.
-  Future<void> _showReminderTimeActions(
-    List<int> reminderTimes,
-    int index,
-  ) async {
-    if (reminderTimes.length <= 1) {
-      return _chooseScanReminderTime(
-        reminderTimes: reminderTimes,
-        index: index,
-      );
-    }
-    final action = await showAppleActionSheet<String>(
-      context,
-      title: 'Scan reminder at ${_formatReminderTime(reminderTimes[index])}',
-      actions: const [
-        AppleSheetAction('Change time', 'change'),
-        AppleSheetAction('Remove reminder', 'remove', destructive: true),
-      ],
-    );
-    if (!mounted) return;
-    switch (action) {
-      case 'change':
-        await _chooseScanReminderTime(
-          reminderTimes: reminderTimes,
-          index: index,
-        );
-      case 'remove':
-        await _removeScanReminderTime(reminderTimes, index);
-    }
-  }
-
   Future<void> _showBugReportSheet() => showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
@@ -2826,51 +2645,6 @@ class _ValueChevron extends StatelessWidget {
       const _Chevron(),
     ],
   );
-}
-
-class _TimeChip extends StatelessWidget {
-  const _TimeChip(
-    this.label, {
-    required this.onTap,
-    required this.semanticsLabel,
-    this.accent = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final String semanticsLabel;
-  final bool accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vivordoColors;
-    return Semantics(
-      button: true,
-      label: semanticsLabel,
-      excludeSemantics: true,
-      child: Material(
-        color: accent
-            ? VivordoTheme.brand.withValues(alpha: .12)
-            : colors.cardMuted,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: accent ? VivordoTheme.brand : colors.textPrimary,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// System, Light or Dark, saved to the person's profile.

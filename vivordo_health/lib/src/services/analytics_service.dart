@@ -133,7 +133,7 @@ class AnalyticsService {
   }
 
   /// Logs that the user tapped a notification. [notificationType] is the `type`
-  /// field from the notification payload (e.g. `daily_scan_reminder`).
+  /// field from the notification payload (e.g. `wind_down`).
   Future<void> logNotificationTap({
     required String notificationType,
     String? screen,
