@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foldable/foldable.dart';
 import 'package:vivordo_health/widgets/duo_layout.dart';
 
 void main() {
@@ -42,5 +43,50 @@ void main() {
     expect(DuoPose.openPortrait.trailingTabBar, isFalse);
     expect(DuoPose.openLandscape.twoPane, isTrue);
     expect(DuoPose.closed.twoPane, isFalse);
+  });
+
+  testWidgets('only a phone with a hinge gets the Duo layouts', (tester) async {
+    // An iPad mini's window is Duo-shaped: 744×1133.
+    tester.view.physicalSize = const Size(744, 1133);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Future<DuoPose> poseWith(FoldableSupportLevel? level) async {
+      late DuoPose pose;
+      final probe = Builder(
+        builder: (context) {
+          pose = DuoPose.of(context);
+          return const SizedBox();
+        },
+      );
+      await tester.pumpWidget(
+        level == null
+            ? probe
+            : DuoMediaQuery(
+                data: FoldableData.unsupported.copyWith(
+                  capabilities: FoldableCapabilities(
+                    supportLevel: level,
+                    isFoldable: level == FoldableSupportLevel.available,
+                    hingeApiPresent: true,
+                    regionApiPresent: true,
+                    angleUnitVerified: true,
+                    strategy: 'test',
+                  ),
+                ),
+                child: probe,
+              ),
+      );
+      return pose;
+    }
+
+    expect(
+      await poseWith(FoldableSupportLevel.available),
+      DuoPose.openPortrait,
+    );
+    // The Duo just after launch, before the hinge's first reading.
+    expect(await poseWith(FoldableSupportLevel.unknown), DuoPose.openPortrait);
+    expect(await poseWith(FoldableSupportLevel.availableNoHinge), DuoPose.none);
+    expect(await poseWith(FoldableSupportLevel.unsupported), DuoPose.none);
+    expect(await poseWith(null), DuoPose.none);
   });
 }

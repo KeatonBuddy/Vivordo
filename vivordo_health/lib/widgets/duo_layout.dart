@@ -37,10 +37,11 @@ class DuoHinge {
 /// it changes nothing.
 const duoTrailingHalf = Offset(double.maxFinite, 0);
 
-/// Where the app is on an iPhone Duo, read from the window size alone.
+/// Where the app is on an iPhone Duo, read from the window size once the
+/// hinge says this is a Duo (see [of]).
 ///
 /// Both Duo displays are about 1:1.42 and at least 466 pt across, while every
-/// other iPhone is over 2:1, so no plugin is needed to tell them apart.
+/// other iPhone is over 2:1.
 /// Outer display 466×678; inner display 890×626 opened flat like a book
 /// (hinge vertical) or 626×890 turned upright (hinge horizontal).
 enum DuoPose {
@@ -56,14 +57,29 @@ enum DuoPose {
   /// Opened and turned upright, hinge horizontal.
   openPortrait;
 
+  /// The pose, on a phone with a hinge only: an iPad's window has a Duo's
+  /// shape too. Reads the FoldableProvider in main.dart, so callers rebuild
+  /// once the hinge is known.
   static DuoPose of(BuildContext context) =>
-      fromSize(MediaQuery.sizeOf(context));
+      _mayHaveHinge(context) ? fromSize(MediaQuery.sizeOf(context)) : none;
+
+  // `unknown` is the Duo itself just after launch, before the hinge's first
+  // reading; a phone without one settles on `availableNoHinge` a moment
+  // later, or reports `unsupported` before iOS 27.1. The provider also says
+  // `unsupported` until its first snapshot, so a Duo shows the phone layout
+  // for that first frame or so.
+  static bool _mayHaveHinge(BuildContext context) =>
+      switch (InheritedModel.inheritFrom<DuoMediaQuery>(
+        context,
+        aspect: FoldableAspect.capabilities,
+      )?.data.capabilities.supportLevel) {
+        FoldableSupportLevel.available || FoldableSupportLevel.unknown => true,
+        _ => false,
+      };
 
   static DuoPose fromSize(Size size) {
     final short = size.shortestSide;
     final long = size.longestSide;
-    // ponytail: size heuristic; swap for the hinge API (package:foldable)
-    // when the tabletop pose needs the angle.
     if (short < 440 || long / short > 1.6) return none;
     if (short < 600) return closed;
     return size.width > size.height ? openLandscape : openPortrait;
