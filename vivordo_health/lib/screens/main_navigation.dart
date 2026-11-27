@@ -1161,6 +1161,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 open: _chatOpen,
                 rail: railClearance,
                 origin: _chatRevealOrigin,
+                keyboard: MediaQuery.viewInsetsOf(context).bottom,
                 child: _persistentChatScreen,
               )
             else if (_pandaHasBeenOpened)

@@ -11,12 +11,13 @@ class DuoHinge {
   static final status = ValueNotifier<HingeStatus?>(null);
   static StreamSubscription<HingeStatus>? _subscription;
 
-  /// Call once at launch; a no-op anywhere but a Duo.
-  static Future<void> start() async {
-    if (_subscription != null || !await Foldable.isFoldable) return;
-    status.value = await Foldable.hingeStatus;
-    _subscription = Foldable.hingeStatusStream.listen(
+  /// Call once at launch. Listens without asking `Foldable.isFoldable` first:
+  /// that reads false until the hinge's first reading lands, just after
+  /// launch, and the stream ends by itself on a phone without a hinge.
+  static void start() {
+    _subscription ??= Foldable.hingeStatusStream.listen(
       (next) => status.value = next,
+      onError: (_) {},
     );
   }
 

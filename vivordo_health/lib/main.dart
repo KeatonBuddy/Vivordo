@@ -92,7 +92,7 @@ void main() async {
   // app's messages include account ids and scores.
   if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   // iPhone Duo hinge; returns at once on every other phone.
-  unawaited(DuoHinge.start());
+  DuoHinge.start();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   unawaited(HomeWidgetService.watchCapacityActivityTokens());
   FirebaseAuth.instance.authStateChanges().listen((user) {

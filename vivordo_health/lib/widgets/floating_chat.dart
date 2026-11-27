@@ -56,7 +56,7 @@ class FloatingBoxBounds {
   /// hinge until it is let go.
   Rect follow(Rect box) => Rect.fromLTWH(
     box.left.clamp(margin, screen.width - rail - margin - box.width),
-    box.top.clamp(top + margin, screen.height - margin - box.height),
+    box.top.clamp(top + margin, screen.height - bottom - margin - box.height),
     box.width,
     box.height,
   );
@@ -72,7 +72,7 @@ class FloatingBoxBounds {
       (box.width + delta.dx).clamp(minSize.width, maxRight - box.left),
       (box.height + delta.dy).clamp(
         minSize.height,
-        screen.height - margin - box.top,
+        screen.height - bottom - margin - box.top,
       ),
     );
   }
@@ -120,7 +120,12 @@ class FloatingChat extends StatefulWidget {
     required this.rail,
     required this.child,
     this.origin,
+    this.keyboard = 0,
   });
+
+  /// The keyboard's height. Read it above the Scaffold: the Scaffold's body,
+  /// where this box sits, sees none.
+  final double keyboard;
 
   /// The centre of the robot button the box opens out of and closes
   /// back into; without it the box grows from its own centre.
@@ -148,7 +153,7 @@ class _FloatingChatState extends State<FloatingChat> {
       screen: media.size,
       rail: widget.rail,
       top: media.padding.top,
-      bottom: media.viewInsets.bottom,
+      bottom: widget.keyboard,
     );
     final box = _moving ? _box : bounds.settle(_box);
     final colors = Theme.of(context).colorScheme;

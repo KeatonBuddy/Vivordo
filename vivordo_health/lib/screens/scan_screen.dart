@@ -738,17 +738,22 @@ class _ScanScreenState extends State<ScanScreen>
       // half and the hand rests on the flat half, with nothing on the hinge.
       body: ValueListenableBuilder<HingeStatus?>(
         valueListenable: DuoHinge.status,
-        child: _buildPage(),
-        builder: (context, _, page) => DuoHinge.tabletopOf(context)
+        // The page is built here, not passed in, as Start Scan moves with
+        // the hinge.
+        builder: (context, _, _) => DuoHinge.tabletopOf(context)
             ? Column(
                 children: [
-                  Expanded(child: page!),
+                  Expanded(child: _buildPage()),
                   Expanded(child: _buildFlatHalf()),
                 ],
               )
             : _twoPane
-            ? DuoPanes(opens: false, cover: page!, extra: _buildLeftPane())
-            : page!,
+            ? DuoPanes(
+                opens: false,
+                cover: _buildPage(),
+                extra: _buildLeftPane(),
+              )
+            : _buildPage(),
       ),
     );
   }
@@ -776,7 +781,8 @@ class _ScanScreenState extends State<ScanScreen>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+        // The bottom clears the floating tab bar, which this half sits over.
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 84),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -805,7 +811,9 @@ class _ScanScreenState extends State<ScanScreen>
               style: TextStyle(fontSize: 14, color: colors.textSecondary),
             ),
             const Spacer(),
-            if (scanning || _scanArmed)
+            if (_showsStartButton)
+              _buildStartButton()
+            else if (scanning || _scanArmed)
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
@@ -1228,42 +1236,10 @@ class _ScanScreenState extends State<ScanScreen>
                   height: 1.6,
                 ),
               ),
-              if (!_scanArmed && !_showTutorial) ...[
+              // Tabletop, it is on the flat half, under the thumb.
+              if (_showsStartButton && !DuoHinge.tabletopOf(context)) ...[
                 const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: FilledButton.icon(
-                    onPressed: _isStartingScan ? null : _beginScanSession,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accentPurple,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: accentPurple.withValues(
-                        alpha: .55,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                    ),
-                    icon: _isStartingScan
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CupertinoActivityIndicator(
-                              color: Colors.white,
-                              radius: 9,
-                            ),
-                          )
-                        : const Icon(CupertinoIcons.lightbulb_fill),
-                    label: Text(
-                      _isStartingScan ? 'Starting...' : 'Start Scan',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
+                _buildStartButton(),
               ],
             ],
           ),
@@ -1273,6 +1249,34 @@ class _ScanScreenState extends State<ScanScreen>
       ],
     );
   }
+
+  bool get _showsStartButton =>
+      _scanState == ScanState.idle && !_scanArmed && !_showTutorial;
+
+  Widget _buildStartButton() => SizedBox(
+    width: double.infinity,
+    height: 54,
+    child: FilledButton.icon(
+      onPressed: _isStartingScan ? null : _beginScanSession,
+      style: FilledButton.styleFrom(
+        backgroundColor: accentPurple,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: accentPurple.withValues(alpha: .55),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      icon: _isStartingScan
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CupertinoActivityIndicator(color: Colors.white, radius: 9),
+            )
+          : const Icon(CupertinoIcons.lightbulb_fill),
+      label: Text(
+        _isStartingScan ? 'Starting...' : 'Start Scan',
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+    ),
+  );
 
   /// How a scan works, the tips and the disclaimer: under Start Scan on a
   /// phone, in the left pane on an unfolded iPhone Duo.
