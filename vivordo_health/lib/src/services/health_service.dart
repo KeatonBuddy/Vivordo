@@ -1265,8 +1265,9 @@ class HealthService {
     _SyncWrites writes, {
     int daysBack = 30,
   }) async {
-    // Apple Health is the single canonical step source, including steps that
-    // a wearable may have contributed to HealthKit.
+    // Apple Health's total, including steps a wearable wrote to HealthKit.
+    // With WHOOP connected, the server also saves WHOOP's own count
+    // (whoopSum, functions/whoop_steps.js) and the day keeps the larger.
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final daysWithData = <String>{};
@@ -1308,13 +1309,17 @@ class HealthService {
           .doc(uid)
           .collection('metrics_daily')
           .doc(dayKey);
+      final whoop =
+          ((await writes.day(ref))?['steps'] as Map?)?['whoopSum'] as num?;
+      final fromWhoop = whoop != null && whoop > total;
       await writes.set(ref, {
         'steps': {
-          'sum': total,
-          'avg': total,
+          'healthSum': total,
+          'sum': fromWhoop ? whoop : total,
+          'avg': fromWhoop ? whoop : total,
           'unit': 'steps',
           'dimension': 'activity',
-          'source': 'apple_health',
+          'source': fromWhoop ? 'whoop' : 'apple_health',
           // Only when the hours account for the day (a raw-sample fallback
           // total has no hourly split).
           if (dayHours != null && dayHours.fold<int>(0, (a, b) => a + b) > 0)

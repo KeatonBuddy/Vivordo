@@ -26,6 +26,7 @@ class WhoopService {
   String? _connectedCacheUid;
   Future<void>? _activeSync;
   Future<void>? _activeBackgroundSync;
+  Future<void>? _activeStepsSync;
   bool _activeSyncForced = false;
   String? _automaticSlotCacheUid;
   String? _completedAutomaticSlot;
@@ -108,12 +109,35 @@ class WhoopService {
         'timezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
       });
       await _recordCurrentAutomaticSlot(uid);
+      // An explicit refresh brings WHOOP's steps up to date too.
+      if (force) await syncSteps(daysBack: daysBack, force: true);
     } on FirebaseFunctionsException catch (error) {
       if (whoopReconnectRequired(error.code, error.details)) {
         await _clearLocalConnection(uid);
       }
       rethrow;
     }
+  }
+
+  /// Saves WHOOP's step count (today's so far) next to Apple Health's;
+  /// the server keeps the larger. Unforced, it runs at most every 10
+  /// minutes, so it's called on every app open. Never throws: steps are
+  /// extra, and a missing permission shows as the reconnect prompt
+  /// (users.whoopStepsAuthorized).
+  Future<void> syncSteps({int daysBack = 2, bool force = false}) {
+    final active = _activeStepsSync;
+    if (active != null) return active;
+    final request = _functions
+        .httpsCallable('syncWhoopSteps')
+        .call<void>({'daysBack': daysBack.clamp(1, 30), 'force': force})
+        .then((_) {})
+        .catchError((Object error) {
+          debugPrint('[WhoopService] Steps sync skipped: $error');
+        });
+    _activeStepsSync = request;
+    return request.whenComplete(() {
+      if (identical(_activeStepsSync, request)) _activeStepsSync = null;
+    });
   }
 
   Future<void> _clearLocalConnection(String? uid) async {
@@ -165,6 +189,8 @@ class WhoopService {
     }
     if (connected) {
       await WhoopBleHeartRateService.instance.startIfPaired();
+      // Steps change all day, unlike sleep: refreshed on every open.
+      await syncSteps();
       if (await _automaticSlotAlreadyCompleted(uid)) return;
       await sync(daysBack: daysBack, force: false);
     }

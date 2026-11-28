@@ -11,6 +11,7 @@ import 'package:vivordo_health/src/utils/detail_insights.dart';
 import 'package:provider/provider.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 import 'package:vivordo_health/widgets/metric_day_breakdown.dart';
+import 'package:vivordo_health/widgets/whoop_steps_prompt.dart';
 
 import 'metric_history_screen.dart';
 
@@ -214,6 +215,7 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
             ),
           ),
           const SizedBox(height: 18),
+          const WhoopStepsPrompt(),
           _rangeSelector(),
           const SizedBox(height: 18),
           // W and M use the same card as 6M and Y, so the bars morph.

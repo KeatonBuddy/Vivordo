@@ -25,6 +25,11 @@ const {
   whoopReconciliationDays,
 } = require("./whoop_reconciliation");
 const {
+  mergeWhoopSteps,
+  whoopCycleSteps,
+  whoopStepsAuthorized,
+} = require("./whoop_steps");
+const {
   activityGoalsFromUserData,
   calculateActivityScore,
 } = require("./activity_score");
@@ -1468,6 +1473,8 @@ const _WHOOP_SCOPES = [
   "offline",
   "read:sleep",
   "read:recovery",
+  // Cycles carry WHOOP's step count.
+  "read:cycles",
 ];
 
 async function requestWhoopToken(parameters) {
@@ -2083,12 +2090,97 @@ exports.whoopOAuthCallback = onRequest(
         await admin.firestore().collection("users").doc(values.uid).set({
           whoopConnected: true,
           whoopConnectedAt: FieldValue.serverTimestamp(),
+          // False until reconnected for accounts connected before steps.
+          whoopStepsAuthorized: whoopStepsAuthorized(tokens.scope),
         }, {merge: true});
         return response.redirect(`${_WHOOP_IOS_CALLBACK}?status=success`);
       } catch (error) {
         console.error("[WHOOP] OAuth callback failed", error);
         return fail("WHOOP could not complete authorization.");
       }
+    },
+);
+
+// The least time between WHOOP step refreshes, unless forced: WHOOP limits
+// requests per app.
+const _WHOOP_STEPS_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Saves WHOOP's step count (each cycle's, filed under the day it starts)
+ * next to Apple Health's; the day's steps are the larger.
+ * Today's cycle is "steps so far", so this runs through the day (on app
+ * open, at most every 10 minutes), apart from the sleep schedule.
+ */
+exports.syncWhoopSteps = onCall(
+    {secrets: _WHOOP_SECRETS, timeoutSeconds: 60},
+    async (request) => {
+      const uid = requireAuth(request);
+      const requestedDays = Number(request.data?.daysBack || 2);
+      const daysBack = Math.max(1, Math.min(30,
+          Math.floor(Number.isFinite(requestedDays) ? requestedDays : 2)));
+      const force = request.data?.force === true;
+      const firestore = admin.firestore();
+      const credentials = firestore.collection("whoop_credentials").doc(uid);
+      const userReference = firestore.collection("users").doc(uid);
+
+      const due = await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(credentials);
+        if (!snapshot.exists) {
+          throw new HttpsError(
+              "failed-precondition",
+              "Connect WHOOP before syncing.",
+          );
+        }
+        const data = snapshot.data() || {};
+        if (!whoopStepsAuthorized(data.scope)) return "permission_required";
+        const last = data.stepsSyncedAt?.toMillis?.() || 0;
+        if (!force && Date.now() - last < _WHOOP_STEPS_INTERVAL_MS) {
+          return "not_due";
+        }
+        transaction.set(credentials, {
+          stepsSyncedAt: FieldValue.serverTimestamp(),
+        }, {merge: true});
+        return "due";
+      });
+      if (due === "permission_required") {
+        await userReference.set({whoopStepsAuthorized: false}, {merge: true});
+        return {steps: due};
+      }
+      if (due === "not_due") return {steps: due};
+
+      const end = new Date();
+      const start = new Date(end);
+      // A day extra: a cycle starts the morning before it ends.
+      start.setUTCDate(start.getUTCDate() - daysBack - 1);
+      start.setUTCHours(0, 0, 0, 0);
+      let cycles;
+      try {
+        cycles = await whoopCollection(uid, "/v2/cycle", start, end);
+      } catch (error) {
+        await throwWhoopReconnectRequired(uid, error);
+        if (error instanceof HttpsError) throw error;
+        console.error("[WHOOP] steps sync failed", error);
+        throw new HttpsError("unavailable", "WHOOP steps could not be synced.");
+      }
+      const byDay = whoopCycleSteps(cycles);
+      const metrics = userReference.collection("metrics_daily");
+      for (const [day, whoopSum] of Object.entries(byDay)) {
+        const reference = metrics.doc(day);
+        await firestore.runTransaction(async (transaction) => {
+          const existing = (await transaction.get(reference)).data()?.steps;
+          if (existing?.whoopSum === whoopSum) return;
+          transaction.set(reference, {
+            steps: {
+              ...mergeWhoopSteps(existing, whoopSum),
+              whoopSyncedAt: FieldValue.serverTimestamp(),
+            },
+            date: day,
+            updatedAt: FieldValue.serverTimestamp(),
+          }, {merge: true});
+        });
+      }
+      await userReference.set({whoopStepsAuthorized: true}, {merge: true});
+      return {steps: "synced", days: Object.keys(byDay).length};
     },
 );
 

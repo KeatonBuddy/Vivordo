@@ -1,5 +1,7 @@
 "use strict";
 
+const {stepsWithoutWhoop} = require("./whoop_steps");
+
 const WHOOP_CLOUD_SOURCE = "whoop";
 const WHOOP_BLE_SOURCE = "whoop_ble";
 const HEART_RATE_FALLBACK_ORDER = [
@@ -23,10 +25,19 @@ function whoopDeletionPlan(data = {}) {
   const sources = data.heart_rate_sources || {};
   const removedHeartRate = Boolean(sources[WHOOP_BLE_SOURCE]) ||
     data.heart_rate?.source === WHOOP_BLE_SOURCE;
+  // Steps keep Apple Health's count alongside WHOOP's (whoop_steps.js), so
+  // they lose only WHOOP's part.
   const cloudMetrics = Object.keys(data)
-      .filter((key) => data[key]?.source === WHOOP_CLOUD_SOURCE);
+      .filter((key) => key !== "steps" &&
+        data[key]?.source === WHOOP_CLOUD_SOURCE);
+  const removedSteps = data.steps?.whoopSum !== undefined;
 
   deletePaths.push(...cloudMetrics);
+  if (removedSteps) {
+    const kept = stepsWithoutWhoop(data.steps);
+    if (kept) setFields.steps = kept;
+    else deletePaths.push("steps");
+  }
 
   if (sources[WHOOP_BLE_SOURCE]) {
     const remainingKeys = Object.keys(sources)
@@ -61,7 +72,7 @@ function whoopDeletionPlan(data = {}) {
   return {
     deletePaths: [...new Set(deletePaths)],
     setFields,
-    changed: cloudMetrics.length > 0 || removedHeartRate,
+    changed: cloudMetrics.length > 0 || removedHeartRate || removedSteps,
     removedSleep,
     removedHeartRate,
   };
