@@ -62,6 +62,7 @@ class ActivityGoalsService {
     }
     if (_watchedUid == user.uid && _goalsStream != null) return _goalsStream!;
     _watchedUid = user.uid;
+    var hadError = false;
     _goalsStream = replayLatest(
       FirebaseFirestore.instance
           .collection('users')
@@ -78,6 +79,22 @@ class ActivityGoalsService {
               return defaults;
             }
             return ActivityGoals.fromUserData(data);
+          })
+          // The profile changes for many reasons; listeners rebuild whole
+          // screens, so only pass on goals that differ, or the first ones
+          // after an error.
+          .handleError((Object error, StackTrace stack) {
+            hadError = true;
+            Error.throwWithStackTrace(error, stack);
+          })
+          .distinct((a, b) {
+            final recovering = hadError;
+            hadError = false;
+            return !recovering &&
+                a.steps == b.steps &&
+                a.activeCalories == b.activeCalories &&
+                a.exerciseMinutes == b.exerciseMinutes &&
+                a.workoutsPerWeek == b.workoutsPerWeek;
           }),
     );
     return _goalsStream!;

@@ -157,7 +157,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   final GlobalKey _metricsPhysicalKey = GlobalKey();
   final GlobalKey _metricsKeyMetricsKey = GlobalKey();
   final GlobalKey _metricsInsightsKey = GlobalKey();
-  Timer? _healthRefreshTimer;
   final List<Timer> _tabPreloadTimers = [];
   AchievementMonitor? _achievementMonitor;
   final Set<int> _loadedTabs = {};
@@ -271,16 +270,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     unawaited(CircleProfileService.preload());
     _achievementMonitor = AchievementMonitor.start();
     ReduceTransparency.start();
-    // HealthKit does not push new values into Firestore. Keep the shared data
-    // source current for both Home and Dashboard while the app is in use.
-    // A full sync walks every consented metric, so keep the interval long and
-    // skip it while backgrounded — resuming triggers its own refresh below.
-    _healthRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        return;
-      }
-      _refreshTodayFromHealth();
-    });
     if (startInChat) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openChat());
     }
@@ -524,7 +513,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   @override
   void dispose() {
     MainNavigationScreen.requestedTab.removeListener(_openRequestedTab);
-    _healthRefreshTimer?.cancel();
     unawaited(_achievementMonitor?.dispose() ?? Future<void>.value());
     for (final timer in _tabPreloadTimers) {
       timer.cancel();

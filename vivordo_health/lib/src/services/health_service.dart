@@ -157,6 +157,7 @@ class HealthService {
   bool? _authorizationResultThisSession;
   Future<void>? _activeSync;
   int _pendingSyncDays = 0;
+  int _runningSyncDays = 0;
   bool _whoopConnected = false;
   bool _fitbitConnected = false;
 
@@ -839,13 +840,17 @@ class HealthService {
   }
 
   Future<void> syncToFirestore({int daysBack = 30}) {
-    if (daysBack > _pendingSyncDays) _pendingSyncDays = daysBack;
-
     final activeSync = _activeSync;
     if (activeSync != null) {
+      // The running sync already covers this window; only a longer one
+      // queues another pass.
+      if (daysBack > _runningSyncDays && daysBack > _pendingSyncDays) {
+        _pendingSyncDays = daysBack;
+      }
       debugPrint('[HealthService] Duplicate sync request reused.');
       return activeSync;
     }
+    if (daysBack > _pendingSyncDays) _pendingSyncDays = daysBack;
 
     final worker = _drainSyncQueue();
     _activeSync = worker;
@@ -858,7 +863,12 @@ class HealthService {
     while (_pendingSyncDays > 0) {
       final daysBack = _pendingSyncDays;
       _pendingSyncDays = 0;
-      await _performSync(daysBack: daysBack);
+      _runningSyncDays = daysBack;
+      try {
+        await _performSync(daysBack: daysBack);
+      } finally {
+        _runningSyncDays = 0;
+      }
     }
   }
 
@@ -912,19 +922,17 @@ class HealthService {
       await _commit(uid, writes);
     } catch (e) {
       debugPrint('HealthService.syncToFirestore — commit failed: $e');
+      return;
     }
-
-    try {
-      await _db.collection('users').doc(uid).set({
-        'lastHealthKitSync': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint(
-        'HealthService.syncToFirestore — could not update lastSync: $e',
-      );
+    // Only fresh Health data moves the stress score. A sync that changed
+    // nothing leaves it to the timed reading (main.dart), which keeps the
+    // gap the BaaS merges readings within.
+    if (writes.length > 0 || writes.heartRates.isNotEmpty) {
+      StressScoreService.computeAndSave(
+        uid: uid,
+        force: true,
+      ).catchError((_) {});
     }
-    // Recompute BaaS stress score now that fresh HealthKit data is in Firestore
-    StressScoreService.computeAndSave(uid: uid, force: true).catchError((_) {});
   }
 
   Future<void> syncToday() => syncToFirestore(daysBack: 1);

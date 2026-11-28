@@ -86,7 +86,33 @@ class StressScoreService {
   ///   avoiding unnecessary cold-start hits on every home screen load.
   ///
   /// Call fire-and-forget: `StressScoreService.computeAndSave().catchError((_) {})`.
-  static Future<void> computeAndSave({String? uid, bool force = false}) async {
+  static Future<void> computeAndSave({String? uid, bool force = false}) {
+    final running = _running;
+    if (running != null) {
+      // One reading at a time. Fresh data that lands mid-reading gets one
+      // more reading after it, rather than a second in parallel.
+      if (force) _forcedAgain = true;
+      return running;
+    }
+    Future<void> run() async {
+      var forced = force;
+      do {
+        _forcedAgain = false;
+        await _computeAndSave(uid: uid, force: forced);
+        forced = true;
+      } while (_forcedAgain);
+    }
+
+    return _running = run().whenComplete(() => _running = null);
+  }
+
+  static Future<void>? _running;
+  static bool _forcedAgain = false;
+
+  static Future<void> _computeAndSave({
+    String? uid,
+    required bool force,
+  }) async {
     uid ??= FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     final today = localDayKey(DateTime.now());
