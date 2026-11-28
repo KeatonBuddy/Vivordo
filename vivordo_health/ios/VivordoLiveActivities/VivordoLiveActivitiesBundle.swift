@@ -2093,23 +2093,29 @@ private struct CapacityLiveActivity: Widget {
       let state = context.state
       let next = state.upNext(at: Date())
       return DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
-          CapacityActivityRing(state: state, size: 44, lineWidth: 5)
-            .padding(.leading, 4)
-        }
+        // The ring and its label share one row, so they line up: in the
+        // leading region the ring sat beside the camera, a line above the
+        // label, and the label is too wide to join it there.
         DynamicIslandExpandedRegion(.center) {
-          VStack(alignment: .leading, spacing: 1) {
-            Text("Capacity left").font(.subheadline.weight(.semibold))
-            CapacityActivityTonight(state: state)
+          HStack(spacing: 12) {
+            CapacityActivityRing(state: state, size: 44, lineWidth: 5)
+            VStack(alignment: .leading, spacing: 1) {
+              Text("Capacity left").font(.subheadline.weight(.semibold))
+              CapacityActivityTonight(state: state)
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.leading, 4)
         }
         // What's next sits in a full-width row: the trailing region beside
         // the camera is too narrow for "in 25 minutes".
         DynamicIslandExpandedRegion(.bottom) {
           VStack(spacing: 8) {
             CapacityActivityNext(block: next, row: true)
-            CapacityActivityTimeline(state: state, hours: false)
+            // No bar for a day with nothing on it.
+            if !state.blocks.isEmpty {
+              CapacityActivityTimeline(state: state, hours: false)
+            }
           }
           .padding(.horizontal, 4)
         }
@@ -2158,10 +2164,19 @@ private struct CapacityLiveActivity: Widget {
           } ?? "Nothing else booked"
         )
       } minimal: {
-        Text("\(state.left)")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(CapacityActivityStyle.capacity)
-          .accessibilityLabel("Capacity \(state.left) left")
+        // All iOS shows while another app's activity shares the island: the
+        // ring, with the number inside it.
+        ZStack {
+          CapacityActivityRing(state: state, size: 21, lineWidth: 2.5, number: false)
+          Text("\(state.left)")
+            .font(.system(size: 10, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .minimumScaleFactor(0.6)
+            .lineLimit(1)
+            .frame(width: 15)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Capacity \(state.left) left")
       }
       .widgetURL(CapacityActivityStyle.url)
       .keylineTint(CapacityActivityStyle.capacity)
