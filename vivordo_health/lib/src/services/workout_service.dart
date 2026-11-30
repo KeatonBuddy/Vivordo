@@ -18,6 +18,7 @@ class WorkoutSetRecord {
     this.loggedAt,
     this.left,
     this.right,
+    this.drops = const [],
   });
 
   /// A set logged per side. [weightLbs] and [reps] hold the stronger side, so
@@ -41,6 +42,10 @@ class WorkoutSetRecord {
 
   final double weightLbs;
   final int reps;
+
+  /// Drop set: lighter sets straight after this one, in order. Part of the
+  /// same working set, so they never count as sets or personal bests.
+  final List<WorkoutSetRecord> drops;
 
   /// When its reps were entered, which places each exercise on the heart
   /// rate graph. Null on workouts saved before it was recorded.
@@ -76,7 +81,27 @@ class WorkoutSetRecord {
     if (loggedAt != null) 'loggedAt': loggedAt!.toUtc().toIso8601String(),
     if (left != null) 'left': _sideMap(left!),
     if (right != null) 'right': _sideMap(right!),
+    if (drops.isNotEmpty) 'drops': [for (final drop in drops) drop.toMap()],
   };
+
+  /// A set map as [toMap] writes it; null without a weight and reps.
+  static WorkoutSetRecord? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final weight = raw['weightLbs'];
+    final reps = raw['reps'];
+    if (weight is! num || reps is! num) return null;
+    return WorkoutSetRecord(
+      weightLbs: weight.toDouble(),
+      reps: reps.toInt(),
+      loggedAt: DateTime.tryParse(raw['loggedAt'] as String? ?? '')?.toLocal(),
+      left: sideFromMap(raw['left']),
+      right: sideFromMap(raw['right']),
+      drops: [
+        for (final drop in raw['drops'] as List? ?? const [])
+          ?WorkoutSetRecord.fromMap(drop),
+      ],
+    );
+  }
 }
 
 class WorkoutExerciseRecord {
@@ -85,6 +110,7 @@ class WorkoutExerciseRecord {
     required this.category,
     required this.sets,
     this.distanceKm,
+    this.supersetWith,
     this.personalBest = false,
     this.personalBestEstimatedOneRepMax,
     this.previousBestEstimatedOneRepMax,
@@ -104,6 +130,10 @@ class WorkoutExerciseRecord {
   final String category;
   final List<WorkoutSetRecord> sets;
   final double? distanceKm;
+
+  /// Done as a superset: one set of this straight after each set of the
+  /// exercise named here, which comes just before it in the workout.
+  final String? supersetWith;
   final bool personalBest;
   final double? personalBestEstimatedOneRepMax;
   final double? previousBestEstimatedOneRepMax;
@@ -123,6 +153,7 @@ class WorkoutExerciseRecord {
     'category': category,
     'sets': sets.map((set) => set.toMap()).toList(growable: false),
     if (distanceKm != null) 'distanceKm': distanceKm,
+    'supersetWith': ?supersetWith,
     'personalBest': personalBest,
     if (personalBestEstimatedOneRepMax != null)
       'personalBestEstimatedOneRepMax': personalBestEstimatedOneRepMax,
@@ -310,22 +341,14 @@ class SavedWorkout {
       final name = rawExercise['name'] as String?;
       final rawSets = rawExercise['sets'] as List? ?? const [];
       calculatedSets += rawSets.length;
-      final sets = <WorkoutSetRecord>[];
-      for (final rawSet in rawSets.whereType<Map>()) {
-        final weight = (rawSet['weightLbs'] as num?)?.toDouble() ?? 0;
-        final reps = (rawSet['reps'] as num?)?.toInt() ?? 0;
-        sets.add(
-          WorkoutSetRecord(
-            weightLbs: weight,
-            reps: reps,
-            loggedAt: DateTime.tryParse(
-              rawSet['loggedAt'] as String? ?? '',
-            )?.toLocal(),
-            left: WorkoutSetRecord.sideFromMap(rawSet['left']),
-            right: WorkoutSetRecord.sideFromMap(rawSet['right']),
-          ),
-        );
-      }
+      final sets = <WorkoutSetRecord>[
+        for (final rawSet in rawSets.whereType<Map>())
+          WorkoutSetRecord.fromMap(rawSet) ??
+              WorkoutSetRecord(
+                weightLbs: (rawSet['weightLbs'] as num?)?.toDouble() ?? 0,
+                reps: (rawSet['reps'] as num?)?.toInt() ?? 0,
+              ),
+      ];
       if (name != null && name.trim().isNotEmpty) {
         exercises.add(
           WorkoutExerciseRecord(
@@ -333,6 +356,7 @@ class SavedWorkout {
             category: rawExercise['category'] as String? ?? 'Other',
             sets: sets,
             distanceKm: (rawExercise['distanceKm'] as num?)?.toDouble(),
+            supersetWith: rawExercise['supersetWith'] as String?,
             personalBest: rawExercise['personalBest'] == true,
             personalBestEstimatedOneRepMax:
                 (rawExercise['personalBestEstimatedOneRepMax'] as num?)
@@ -619,6 +643,8 @@ class WorkoutService {
       var personalBestCount = 0;
 
       for (final entry in candidates.entries) {
+        // Supersets never count as personal bests.
+        if (isSupersetComparisonKey(entry.key)) continue;
         final candidate = entry.value;
         final previous = currentRecords[entry.key];
         previousRecords[entry.key] = previous;
@@ -639,10 +665,16 @@ class WorkoutService {
       }
 
       final updatedExercises = <Map<String, dynamic>>[];
+      final names = [for (final e in exerciseMaps) e['name'] as String? ?? ''];
+      final supersetWith = [
+        for (final e in exerciseMaps) e['supersetWith'] as String?,
+      ];
       for (var index = 0; index < exerciseMaps.length; index++) {
         final exercise = exerciseMaps[index];
-        final normalizedName = normalizeExerciseName(
-          exercise['name'] as String? ?? '',
+        final normalizedName = exerciseComparisonKey(
+          names,
+          supersetWith,
+          index,
         );
         final candidate = candidates[normalizedName];
         final updated = _withoutPersonalBestMetadata(exercise);
@@ -1325,6 +1357,9 @@ class WorkoutService {
         .map((exercise) => _withoutPersonalBestMetadata(exercise.toMap()))
         .toList(growable: false);
     var personalBestCount = 0;
+    // PRs shown on the Circle post: only lifts that beat an earlier record,
+    // so a first-ever attempt at an exercise isn't announced as one.
+    final circlePersonalRecords = <Map<String, dynamic>>[];
     // Offline without the phone having a copy, the previous lift and best
     // can't be read, so this workout gets no comparison or personal best.
     // Stamp the account so the next online start rebuilds them from history.
@@ -1369,6 +1404,9 @@ class WorkoutService {
         'completedAt': Timestamp.fromDate(completedAt),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      // Supersets are compared with earlier supersets but never count as
+      // personal bests.
+      if (isSupersetComparisonKey(entry.key)) continue;
       final previousSnapshot = personalBestSnapshots[entry.key];
       // Offline with no copy of the old best: don't claim one, or a weaker
       // lift could overwrite it.
@@ -1382,6 +1420,16 @@ class WorkoutService {
       );
       if (!isPersonalBest) continue;
       personalBestCount++;
+      if (previousEstimate != null) {
+        circlePersonalRecords.add({
+          'name': candidate.exerciseName,
+          'weightLbs': candidate.performance.weightLbs,
+          'reps': candidate.performance.reps,
+          'previousWeightLbs': ?(previousData?['weightLbs'] as num?)
+              ?.toDouble(),
+          'previousReps': ?(previousData?['reps'] as num?)?.toInt(),
+        });
+      }
       exerciseMap['personalBest'] = true;
       _addPersonalBestMetadata(
         exerciseMap,
@@ -1426,6 +1474,12 @@ class WorkoutService {
         'day': Timestamp.fromDate(completedAt),
         'sets': setCount,
         'kind': 'workout',
+        if (circlePersonalRecords.isNotEmpty)
+          'personalRecords': circlePersonalRecords,
+        'exercises': [
+          for (final exercise in exercises)
+            if (exercise.sets.isNotEmpty) _circleExerciseSummary(exercise),
+        ],
         'createdAt': FieldValue.serverTimestamp(),
       });
     }
@@ -1438,13 +1492,56 @@ class WorkoutService {
   }
 }
 
+/// What a Circle post shows for one exercise: its set count and best set
+/// (heaviest by estimated max; most reps when it's bodyweight).
+Map<String, dynamic> _circleExerciseSummary(WorkoutExerciseRecord exercise) {
+  final best = bestPersonalBestPerformance(
+    exercise.sets.map((set) => (weightLbs: set.weightLbs, reps: set.reps)),
+  );
+  final mostReps = exercise.sets.fold<int>(
+    0,
+    (most, set) => set.reps > most ? set.reps : most,
+  );
+  return {
+    'name': exercise.name,
+    'sets': exercise.sets.length,
+    if (best != null) 'bestWeightLbs': best.weightLbs,
+    'bestReps': best?.reps ?? mostReps,
+  };
+}
+
+/// The key an exercise's last attempt and personal best are kept under: its
+/// name, marked when it was done in a superset (it has a superset partner
+/// saved after it, or is one), so a superset is only compared with earlier
+/// supersets. [names] and [supersetWith] are the workout's exercises.
+String exerciseComparisonKey(
+  List<String> names,
+  List<String?> supersetWith,
+  int index,
+) {
+  final normalized = normalizeExerciseName(names[index]);
+  final superset =
+      supersetWith[index] != null ||
+      (index + 1 < names.length && supersetWith[index + 1] == names[index]);
+  return superset && normalized.isNotEmpty
+      ? '$normalized$_supersetKeySuffix'
+      : normalized;
+}
+
+const _supersetKeySuffix = ' (superset)';
+
+/// Whether [key] (from [exerciseComparisonKey]) is for a superset.
+bool isSupersetComparisonKey(String key) => key.endsWith(_supersetKeySuffix);
+
 Map<String, _PersonalBestCandidate> _bestCandidatesForExerciseRecords(
   List<WorkoutExerciseRecord> exercises,
 ) {
   final candidates = <String, _PersonalBestCandidate>{};
+  final names = [for (final e in exercises) e.name];
+  final supersetWith = [for (final e in exercises) e.supersetWith];
   for (var index = 0; index < exercises.length; index++) {
     final exercise = exercises[index];
-    final normalizedName = normalizeExerciseName(exercise.name);
+    final normalizedName = exerciseComparisonKey(names, supersetWith, index);
     if (normalizedName.isEmpty) continue;
     final performance = bestPersonalBestPerformance(
       exercise.sets.map((set) => (weightLbs: set.weightLbs, reps: set.reps)),
@@ -1468,10 +1565,14 @@ Map<String, _PersonalBestCandidate> _bestCandidatesForRawExercises(
   List<Map<String, dynamic>> exercises,
 ) {
   final candidates = <String, _PersonalBestCandidate>{};
+  final names = [for (final e in exercises) e['name'] as String? ?? ''];
+  final supersetWith = [
+    for (final e in exercises) e['supersetWith'] as String?,
+  ];
   for (var index = 0; index < exercises.length; index++) {
     final exercise = exercises[index];
-    final exerciseName = (exercise['name'] as String? ?? '').trim();
-    final normalizedName = normalizeExerciseName(exerciseName);
+    final exerciseName = names[index].trim();
+    final normalizedName = exerciseComparisonKey(names, supersetWith, index);
     if (normalizedName.isEmpty) continue;
     final rawSets = exercise['sets'] as List? ?? const [];
     final performance = bestPersonalBestPerformance(

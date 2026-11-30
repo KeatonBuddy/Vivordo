@@ -7,11 +7,17 @@ void main() {
     expect(notificationDestination('ai_chat'), (tab: 5, push: null));
     expect(notificationDestination('fitness'), (tab: 3, push: null));
     expect(notificationDestination('calendar'), (tab: 1, push: null));
+    // The weekly review reminder.
+    expect(notificationDestination('my_day'), (tab: 1, push: null));
   });
 
   test('unknown notification destinations safely open Home', () {
     expect(notificationDestination('unknown'), (tab: 0, push: null));
     expect(notificationDestination(null), (tab: 0, push: null));
+  });
+
+  test('event invite pushes open Invites over My Day', () {
+    expect(notificationDestination('invites'), (tab: 1, push: '/invites'));
   });
 
   test('Circle opens over Home, so back has somewhere to go', () {

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 import '../widgets/contextual_insight_bar.dart';
+import '../widgets/duo_layout.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -29,6 +31,7 @@ import '../src/utils/home_day_load.dart';
 import '../src/utils/my_day_planning_insight.dart';
 import '../src/utils/home_metrics_summary.dart';
 import '../widgets/add_calendar_event_sheet.dart';
+import 'invites_screen.dart';
 import '../widgets/calendar_event_summary_sheet.dart';
 import '../widgets/add_priority_sheet.dart';
 import '../widgets/score_breakdown_sheet.dart';
@@ -36,11 +39,13 @@ import '../widgets/score_history.dart';
 import '../src/services/planned_demand_service.dart';
 import '../widgets/apple_ui.dart';
 import '../widgets/body_reaction_view.dart';
+import '../widgets/day_grid.dart';
 import '../widgets/day_timeline.dart';
 import '../widgets/swipe_to_delete.dart';
 import '../widgets/habit_chips.dart';
 import '../src/utils/priority_schedule.dart';
 import '../widgets/plan_my_day_sheet.dart';
+import '../src/services/day_help_log.dart';
 import '../widgets/plan_slot_sheet.dart';
 import 'journal_screen.dart';
 import 'month_calendar_screen.dart';
@@ -74,6 +79,7 @@ import '../src/utils/energy_fit.dart';
 import '../src/utils/energy_forecast.dart';
 import '../src/utils/sleep_schedule.dart';
 import '../src/services/wind_down_reminder.dart';
+import '../widgets/check_off.dart';
 import '../widgets/day_fixes_card.dart';
 import '../widgets/energy_forecast_view.dart';
 
@@ -1017,19 +1023,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     unawaited(_loadPatterns());
     try {
       await DailyPriorityService.materializeRecurring(dayStart);
-      await DailyPriorityService.seedFromCalendar(
-        dayStart,
-        events
-            .where((event) => !event.isPriorityLinked)
-            .map((event) => event.priorityCandidate),
-      );
       await DailyPriorityService.materializeRecurring(dayEnd);
-      await DailyPriorityService.seedFromCalendar(
-        dayEnd,
-        tomorrowEvents
-            .where((e) => !e.isPriorityLinked)
-            .map((e) => e.priorityCandidate),
-      );
     } catch (error) {
       debugPrint('Could not generate daily priorities: $error');
     }
@@ -1165,9 +1159,9 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   Future<void> _saveGoogleEvent(CalendarEventDraft draft) async {
     try {
       setState(() => _isLoading = true);
-      await saveEventDraft(draft);
+      final message = await saveEventDraft(draft);
       await _loadTodayEvents();
-      _showMessage('Event added to your calendar.');
+      _showMessage(message);
     } catch (error) {
       if (mounted) setState(() => _isLoading = false);
       debugPrint('Create calendar event failed: $error');
@@ -1202,198 +1196,257 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         title: 'My Day',
         threshold: 48,
         child: SafeArea(
-          child: RefreshIndicator(
-            onRefresh: () => _loadTodayEvents(forceRefresh: true),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 140),
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'My Day',
-                            // Large titles stop growing at 1.5x, as in iOS.
-                            textScaler: MediaQuery.textScalerOf(
-                              context,
-                            ).clamp(maxScaleFactor: 1.5),
-                            style: TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w800,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            DateFormat('EEEE, MMMM d').format(DateTime.now()),
-                            style: TextStyle(color: colors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Row(
-                      key: widget.actionsKey,
-                      mainAxisSize: MainAxisSize.min,
+          child: _buildPage(
+            head: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        IconButton(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const JournalScreen(),
-                            ),
-                          ),
-                          tooltip: 'Journal',
-                          icon: const Icon(
-                            CupertinoIcons.book_fill,
-                            color: MyDayScreen.purple,
+                        Text(
+                          'My Day',
+                          // Large titles stop growing at 1.5x, as in iOS.
+                          textScaler: MediaQuery.textScalerOf(
+                            context,
+                          ).clamp(maxScaleFactor: 1.5),
+                          style: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                            color: colors.textPrimary,
                           ),
                         ),
-                        IconButton(
-                          onPressed: _openCalendar,
-                          tooltip: 'Calendar',
-                          icon: const Icon(
-                            CupertinoIcons.calendar,
-                            color: MyDayScreen.purple,
-                          ),
+                        const SizedBox(height: 4),
+                        Text(
+                          DateFormat('EEEE, MMMM d').format(DateTime.now()),
+                          style: TextStyle(color: colors.textSecondary),
                         ),
                       ],
                     ),
-                  ],
-                ),
-                if (_calendarLoadError != null) ...[
-                  const SizedBox(height: 10),
+                  ),
                   Row(
+                    key: widget.actionsKey,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        CupertinoIcons.cloud,
-                        size: 16,
-                        color: colors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _calendarLoadError!,
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12,
+                      const InvitesButton(),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const JournalScreen(),
                           ),
+                        ),
+                        tooltip: 'Journal',
+                        // Outlined like its neighbours; filled, it looked
+                        // selected.
+                        icon: const Icon(
+                          CupertinoIcons.book,
+                          color: MyDayScreen.purple,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _openCalendar,
+                        tooltip: 'Calendar',
+                        icon: const Icon(
+                          CupertinoIcons.calendar,
+                          color: MyDayScreen.purple,
                         ),
                       ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 18),
-                KeyedSubtree(
-                  key: widget.briefKey,
-                  child: _buildDayOutlookCard(timedEvents: timedEvents),
-                ),
-                // What's on now comes straight after the brief: it changes
-                // hour to hour, the alerts below over days.
-                const SizedBox(height: 24),
-                KeyedSubtree(
-                  key: widget.nowKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const _SectionLabel('Now'),
-                      const SizedBox(height: 10),
-                      _SectionCard(
-                        child: _buildNowCard(timedEvents, watchItem),
-                      ),
-                    ],
-                  ),
-                ),
-                _buildAlerts(),
-                const SizedBox(height: 24),
-                KeyedSubtree(
-                  key: widget.prioritiesKey,
-                  child: _buildPriorities(),
-                ),
-                const SizedBox(height: 24),
-                KeyedSubtree(
-                  key: widget.timelineKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: _SectionLabel("Today's timeline"),
-                          ),
-                          IconButton(
-                            onPressed: _isLoading ? null : _createGoogleEvent,
-                            tooltip: 'Add event',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(
-                              CupertinoIcons.add,
-                              color: MyDayScreen.purple,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      _buildTimeline(),
-                      // Which of today's events usually raise or lower your
-                      // heart rate, or how far it is from knowing.
-                      MeetingPatternsRow(
-                        patterns: _patterns,
-                        now: DateTime.now(),
-                        today: todaysPatternMeetings(
-                          patterns: _patterns,
-                          now: DateTime.now(),
-                          events: patternEventsFrom(
-                            _events.map((e) => e.event),
-                          ),
+              ),
+              if (_calendarLoadError != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.cloud,
+                      size: 16,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _calendarLoadError!,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ValueListenableBuilder<AsyncSnapshot<List<DailyPriority>>>(
-                  valueListenable: _tomorrowPrioritySnapshot,
-                  builder: (context, snapshot, _) => TomorrowPreview(
-                    key: widget.tomorrowKey,
-                    day: _tomorrow,
-                    loading:
-                        _isLoading ||
-                        snapshot.connectionState == ConnectionState.waiting,
-                    error:
-                        _calendarLoadError ??
-                        (snapshot.hasError
-                            ? 'Could not load tomorrow’s priorities.'
-                            : null),
-                    events: _tomorrowEvents
-                        .map(
-                          (e) => TomorrowPreviewEvent(
-                            title: e.title,
-                            start: e.start,
-                            end: e.end,
-                            allDay: e.isAllDay,
-                            onTap: () => _handleEventTap(e),
-                          ),
-                        )
-                        .toList(),
-                    priorities: snapshot.data ?? const [],
-                    onEdit: _editPriority,
-                    onToggle: _togglePriority,
-                    onViewDay: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              MonthCalendarScreen(initialDay: _tomorrow),
-                        ),
-                      );
-                      if (mounted) await _loadTodayEvents();
-                    },
-                  ),
+                    ),
+                  ],
                 ),
               ],
-            ),
+            ],
+            brief: [
+              const SizedBox(height: 18),
+              KeyedSubtree(
+                key: widget.briefKey,
+                child: _buildDayOutlookCard(timedEvents: timedEvents),
+              ),
+            ],
+            now: [
+              // What's on now comes straight after the brief: it changes
+              // hour to hour, the alerts below over days.
+              const SizedBox(height: 24),
+              KeyedSubtree(
+                key: widget.nowKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _SectionLabel('Now'),
+                    const SizedBox(height: 10),
+                    _SectionCard(child: _buildNowCard(timedEvents, watchItem)),
+                  ],
+                ),
+              ),
+              _buildAlerts(),
+              const SizedBox(height: 24),
+              KeyedSubtree(
+                key: widget.prioritiesKey,
+                child: _buildPriorities(),
+              ),
+            ],
+            timeline: [
+              const SizedBox(height: 24),
+              KeyedSubtree(
+                key: widget.timelineKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: _SectionLabel("Today's timeline"),
+                        ),
+                        IconButton(
+                          onPressed: _isLoading ? null : _createGoogleEvent,
+                          tooltip: 'Add event',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(
+                            CupertinoIcons.add,
+                            color: MyDayScreen.purple,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    _buildTimeline(),
+                    // Which of today's events usually raise or lower your
+                    // heart rate, or how far it is from knowing.
+                    MeetingPatternsRow(
+                      patterns: _patterns,
+                      now: DateTime.now(),
+                      today: todaysPatternMeetings(
+                        patterns: _patterns,
+                        now: DateTime.now(),
+                        events: patternEventsFrom(_events.map((e) => e.event)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            tomorrow: [
+              const SizedBox(height: 24),
+              ValueListenableBuilder<AsyncSnapshot<List<DailyPriority>>>(
+                valueListenable: _tomorrowPrioritySnapshot,
+                builder: (context, snapshot, _) => TomorrowPreview(
+                  key: widget.tomorrowKey,
+                  day: _tomorrow,
+                  loading:
+                      _isLoading ||
+                      snapshot.connectionState == ConnectionState.waiting,
+                  error:
+                      _calendarLoadError ??
+                      (snapshot.hasError
+                          ? 'Could not load tomorrow’s priorities.'
+                          : null),
+                  events: _tomorrowEvents
+                      .map(
+                        (e) => TomorrowPreviewEvent(
+                          title: e.title,
+                          start: e.start,
+                          end: e.end,
+                          allDay: e.isAllDay,
+                          onTap: () => _handleEventTap(e),
+                        ),
+                      )
+                      .toList(),
+                  priorities: snapshot.data ?? const [],
+                  onEdit: _editPriority,
+                  onToggle: _togglePriority,
+                  onViewDay: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            MonthCalendarScreen(initialDay: _tomorrow),
+                      ),
+                    );
+                    if (mounted) await _loadTodayEvents();
+                  },
+                ),
+              ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// One scrolling list on a phone. On an unfolded iPhone Duo the brief and
+  /// the timeline keep the right pane, where the closed phone had them, and
+  /// what is on now, the alerts, priorities and tomorrow take the left;
+  /// each side scrolls on its own.
+  /// Unfolded, the daily brief is a strip until it is tapped open.
+  bool _briefOpen = false;
+
+  Widget _buildPage({
+    required List<Widget> head,
+    required List<Widget> brief,
+    required List<Widget> now,
+    required List<Widget> timeline,
+    required List<Widget> tomorrow,
+  }) {
+    Widget refreshing(Widget child) => RefreshIndicator(
+      onRefresh: () => _loadTodayEvents(forceRefresh: true),
+      child: child,
+    );
+    if (!DuoPose.of(context).twoPane) {
+      return refreshing(
+        ListView(
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 140),
+          children: [...head, ...brief, ...now, ...timeline, ...tomorrow],
+        ),
+      );
+    }
+    return DuoPanes(
+      cover: refreshing(
+        ListView(
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 140),
+          children: [
+            ...head,
+            ...brief,
+            if (_briefOpen)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() => _briefOpen = false),
+                  style: TextButton.styleFrom(
+                    foregroundColor: MyDayScreen.purple,
+                  ),
+                  child: const Text('Show less'),
+                ),
+              ),
+            ...timeline,
+          ],
+        ),
+      ),
+      extra: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 22, 0, 140),
+        // Each group opens with the gap from the section above it.
+        children: [...now.skip(1), ...tomorrow],
       ),
     );
   }
@@ -1455,12 +1508,14 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// After the end-of-day time: wind-down, bed-by and tomorrow's forecast.
-  /// The day "N more" was opened on; the extra alerts stay open that day.
-  String? _moreAlertsDay;
+  /// Burnout and training-load alerts opened out to their full card:
+  /// "day|alert|level". They start as one row each; a tap opens one out
+  /// and its chevron folds it back. The next day, or a new level, it's a
+  /// row again.
+  final _alertsExpanded = <String>{};
 
   /// Burnout, training load and Sunday's review, most serious first
-  /// ([rankMyDayAlerts]): one card, then "N more" for the rest.
+  /// ([rankMyDayAlerts]): a row each, opened out to its card by a tap.
   Widget _buildAlerts() => ListenableBuilder(
     listenable: Listenable.merge([
       _weeklyReviewSnapshot,
@@ -1477,71 +1532,43 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         weeklyReview: review != null,
       );
       if (alerts.isEmpty) return const SizedBox.shrink();
+      final today = localDayKey(DateTime.now());
+      final burnoutKey = '$today|burnout|${burnout?.level}';
+      final loadKey = '$today|load|${load?.state}';
       Widget card(MyDayAlert alert) => Padding(
         padding: const EdgeInsets.only(top: 12),
         child: switch (alert) {
-          MyDayAlert.burnout => BurnoutCard(view: burnout!),
-          MyDayAlert.trainingLoad => TrainingLoadAlert(view: load!),
+          MyDayAlert.burnout => BurnoutCard(
+            view: burnout!,
+            compact: !_alertsExpanded.contains(burnoutKey),
+            onExpand: () => setState(() => _alertsExpanded.add(burnoutKey)),
+            onCollapse: () =>
+                setState(() => _alertsExpanded.remove(burnoutKey)),
+          ),
+          MyDayAlert.trainingLoad => TrainingLoadAlert(
+            view: load!,
+            compact: !_alertsExpanded.contains(loadKey),
+            onExpand: () => setState(() => _alertsExpanded.add(loadKey)),
+            onCollapse: () => setState(() => _alertsExpanded.remove(loadKey)),
+          ),
           MyDayAlert.weeklyReview => WeeklyReviewCard(state: review!),
         },
       );
-      final today = localDayKey(DateTime.now());
-      final rest = alerts.skip(1).toList();
-      final colors = context.vivordoColors;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 12),
-          card(alerts.first),
-          if (_moreAlertsDay == today)
-            for (final alert in rest) card(alert)
-          else if (rest.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Material(
-                color: colors.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: Colors.black.withValues(alpha: .07)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => setState(() => _moreAlertsDay = today),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.square_stack_3d_up,
-                          size: 18,
-                          color: colors.textSecondary,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${rest.length} more: '
-                            '${rest.map((a) => a.label).join(', ')}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          CupertinoIcons.chevron_right,
-                          color: colors.textSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+      // A row opening out to its card moves the plan below over a moment
+      // instead of in one frame.
+      return AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 12),
+            for (final alert in alerts) card(alert),
+          ],
+        ),
       );
     },
   );
@@ -1558,7 +1585,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     ].join(' · ');
     return Material(
       color: Colors.white.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => showEnergyForecastSheet(context, tonight),
@@ -1617,6 +1644,9 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           listenable: Listenable.merge([
             _prioritySnapshot,
             _tomorrowPrioritySnapshot,
+            // The headline defers to the alerts shown under the brief.
+            _burnoutSnapshot,
+            _trainingLoadSnapshot,
           ]),
           builder: (context, _) {
             final priorities = _prioritySnapshot.value;
@@ -1752,7 +1782,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                 : capacityScore == null || !shown
                 ? 'Make space for your day'
                 : switch (live?.fit ?? demandFit(demand, capacityScore)) {
-                    DemandFit.roomToSpare => 'Room to spare today',
+                    DemandFit.roomToSpare => roomToSpareHeadline(
+                      burnout: _burnoutSnapshot.value.data?.level,
+                      trainingLoad: _trainingLoadSnapshot.value.data?.state,
+                    ),
                     DemandFit.over =>
                       live == null
                           ? 'More than you’ve got: protect a break'
@@ -1869,7 +1902,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                     final energyWords = showNumbers
                         ? null
                         : live != null
-                        ? capacityLeftWords(live)
+                        ? capacityLeftWords(live, easy: _goEasy)
                         : briefEnergyState(
                             capacity: capacityScore,
                             usual: usualCapacity,
@@ -1887,6 +1920,8 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                           );
                     return DailyBriefCard(
                       headline: headline,
+                      compact: DuoPose.of(context).twoPane && !_briefOpen,
+                      onOpen: () => setState(() => _briefOpen = true),
                       action: action,
                       // Last night against the need Home and Capacity use;
                       // nothing about sleep for someone who doesn't track it.
@@ -2190,7 +2225,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                     ? 'Why you started today where you did ›'
                     : 'Why you started at ${live.morning} ›',
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2288,7 +2323,8 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     final fit = capacity == null
         ? null
         : switch (demandFit(result.total, capacity)) {
-            DemandFit.roomToSpare => 'room to spare',
+            DemandFit.roomToSpare =>
+              _goEasy ? 'room, but go easy' : 'room to spare',
             DemandFit.full => 'a full day',
             DemandFit.over => 'more than you\'ve got',
           };
@@ -2595,7 +2631,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       message,
       actionLabel: 'Undo',
       onAction: () => undone = true,
-    ).closed;
+    )?.closed;
     return undone;
   }
 
@@ -2756,7 +2792,28 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   Future<void> _planMyDay(List<DailyPriority> untimed, DayPlan plan) async {
     final today = DateUtils.dateOnly(DateTime.now());
     final byId = {for (final p in untimed) p.reference.path: p};
-    final choice = await showPlanMyDaySheet(context, plan: plan);
+    final now = DateTime.now();
+    final choice = await showPlanMyDaySheet(
+      context,
+      plan: plan,
+      from: now,
+      until: today.add(Duration(minutes: _wrapUpMinutes)),
+      // Events, and priorities that already have a time today.
+      busy: [
+        for (final e in _events)
+          if (!e.isAllDay && e.end.isAfter(e.start))
+            DateTimeRange(start: e.start, end: e.end),
+        for (final p in _prioritySnapshot.value.data ?? const <DailyPriority>[])
+          if (p.sourceStart case final start?
+              when !p.completed &&
+                  !p.isAllDay &&
+                  DateUtils.isSameDay(start, now))
+            DateTimeRange(
+              start: start,
+              end: p.sourceEnd ?? start.add(Duration(minutes: slotMinutes(p))),
+            ),
+      ],
+    );
     if (choice == null || !mounted) return;
     final tomorrow = today.add(const Duration(days: 1));
     Future<void> place(DailyPriority p, DateTime date, DateTime? start) =>
@@ -2793,7 +2850,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         if (moved > 0) '$moved moved to tomorrow',
       ].join(' · '),
     );
-    if (!undo) return;
+    if (!undo) {
+      unawaited(markDayHelped(DayHelp.planMyDay));
+      return;
+    }
     try {
       for (final m in moves) {
         // Back to its own day and time (an overdue one to its old day).
@@ -2912,6 +2972,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
 
   Widget _buildWatchStrip(BackToBackEventBlock block) {
     final colors = context.vivordoColors;
+    final longest = block.events.fold<int>(
+      1,
+      (most, e) => math.max(most, e.end.difference(e.start).inMinutes),
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
@@ -2944,13 +3008,29 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Sized by length (none under 45% of the longest, so a short
+              // one still fits its name), each with when it starts.
               for (final event in block.events)
                 Expanded(
-                  child: _WatchSegment(event.title, color: MyDayScreen.purple),
+                  flex: math.max(
+                    event.end.difference(event.start).inMinutes,
+                    (longest * .45).round(),
+                  ),
+                  child: _WatchSegment(
+                    event.title,
+                    formatClock(event.start),
+                    color: MyDayScreen.purple,
+                  ),
                 ),
-              const Expanded(
-                child: _WatchSegment('Reset', color: timelineOpenGreen),
+              Expanded(
+                flex: (longest * .45).round(),
+                child: _WatchSegment(
+                  'Reset',
+                  formatClock(block.end),
+                  color: timelineOpenGreen,
+                ),
               ),
             ],
           ),
@@ -3170,17 +3250,15 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       final open = priorities.where((p) => !p.completed).toList();
       final done = priorities.where((p) => p.completed).toList();
       final hidden = open.length - _shownPriorities;
+      // Today's own come first; what was carried over from earlier days
+      // follows under one quiet heading, so old items don't bury the day.
+      final (:ordered, :carried) = carriedLast(open, _priorityDay);
+      final shown = ordered.take(_shownPriorities).toList();
+      final carriedShown = carried.isNotEmpty && shown.contains(carried.first);
       // Plan my day: open priorities with no time today (overdue ones
       // included), while there's still day before the wrap-up time.
       final now = DateTime.now();
-      final untimed = [
-        for (final p in open)
-          if (!p.habit &&
-              !p.isAllDay &&
-              (p.sourceStart == null ||
-                  !DateUtils.isSameDay(p.sourceStart, now)))
-            p,
-      ];
+      final untimed = _untimedToday(now);
       // Only when at least one of them fits today.
       final plan =
           untimed.isEmpty ||
@@ -3193,15 +3271,20 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           _planHiddenDay == localDayKey(now) &&
           untimed.every((p) => _planHiddenIds.contains(p.reference.path));
       final canPlan = plan != null && plan.placed.isNotEmpty && !hiddenToday;
-      Widget row(DailyPriority priority) => _PriorityRow(
+      Widget row(DailyPriority priority) => CheckOff(
         key: ValueKey(priority.reference.path),
-        priority: priority,
+        completed: priority.completed,
         onToggle: () => _togglePriority(priority),
-        onDelete: () => _deletePriority(priority),
-        onDeleteAll: priority.templateId == null
-            ? null
-            : () => _deleteRepeats(priority.templateId!),
-        onEdit: () => _editPriority(priority),
+        builder: (context, checked, toggle) => _PriorityRow(
+          priority: priority,
+          checked: checked,
+          onToggle: toggle,
+          onDelete: () => _deletePriority(priority),
+          onDeleteAll: priority.templateId == null
+              ? null
+              : () => _deleteRepeats(priority.templateId!),
+          onEdit: () => _editPriority(priority),
+        ),
       );
       const divider = Divider(height: 1, indent: 54, endIndent: 16);
 
@@ -3233,15 +3316,44 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       } else {
         body = Column(
           children: [
-            for (final priority in open.take(_shownPriorities)) ...[
+            for (final priority in shown) ...[
+              if (carriedShown && identical(priority, carried.first))
+                InkWell(
+                  onTap: _openAllPriorities,
+                  child: Container(
+                    color: colors.cardMuted,
+                    padding: const EdgeInsets.fromLTRB(18, 9, 16, 9),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _SubLabel('Carried over · ${carried.length}'),
+                        ),
+                        const Text(
+                          'Review',
+                          style: TextStyle(
+                            color: MyDayScreen.purple,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               row(priority),
               divider,
             ],
             if (hidden > 0) ...[
+              // It opens the Priorities screen, so it says so and points
+              // there, rather than looking like it expands in place.
               _ListAction(
-                icon: CupertinoIcons.ellipsis,
-                label: '$hidden more',
+                icon: CupertinoIcons.list_bullet,
+                label: carried.isEmpty || carriedShown
+                    ? 'See all ${open.length}'
+                    : 'See all ${open.length} · '
+                          '${carried.length} carried over',
                 muted: true,
+                leaves: true,
                 onTap: _openAllPriorities,
               ),
               const Divider(height: 1),
@@ -3518,15 +3630,73 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     await _saveManualPriority(draft);
   }
 
-  /// Opens the Priority / Event sheet for an open slot starting at [start].
+  /// A burnout or training-load alert is showing under the brief.
+  bool get _goEasy => goEasy(
+    burnout: _burnoutSnapshot.value.data?.level,
+    trainingLoad: _trainingLoadSnapshot.value.data?.state,
+  );
+
+  /// Today's open priorities with no time today (overdue ones included).
+  List<DailyPriority> _untimedToday(DateTime now) => [
+    for (final p in _prioritySnapshot.value.data ?? const <DailyPriority>[])
+      if (!p.completed &&
+          !p.habit &&
+          !p.isAllDay &&
+          (p.sourceStart == null || !DateUtils.isSameDay(p.sourceStart, now)))
+        p,
+  ];
+
+  /// Opens the sheet for an open slot starting at [start]: the priorities
+  /// waiting for a time that fit it, or a new priority or event.
   Future<void> _planSlot(DateTime start, [DateTime? end]) async {
-    final result = await showPlanSlotSheet(context, start: start, end: end);
+    final result = await showPlanSlotSheet(
+      context,
+      start: start,
+      end: end,
+      waiting: _untimedToday(DateTime.now()),
+    );
     if (!mounted) return;
     switch (result) {
+      case SlotPick pick:
+        await _putInSlot(pick);
       case PriorityDraft draft:
         await _saveManualPriority(draft);
       case CalendarEventDraft draft:
         await _saveGoogleEvent(draft);
+    }
+  }
+
+  /// A waiting priority gets the slot's time, in Vivordo only (like Plan my
+  /// day), with an undo back to its own day and time.
+  Future<void> _putInSlot(SlotPick pick) async {
+    final p = pick.priority;
+    final today = DateUtils.dateOnly(pick.start);
+    Future<void> place(DailyPriority q, DateTime date, DateTime? start) =>
+        DailyPriorityService.editPriority(
+          q,
+          title: q.title,
+          date: date,
+          scheduledAt: start,
+          completed: q.completed,
+          reminderMinutes: q.reminderMinutes,
+          reminderTimeMinutes: q.reminderTimeMinutes,
+        );
+    try {
+      await place(p, today, pick.start);
+    } catch (_) {
+      _showMessage("Couldn't set the time.", error: true);
+      return;
+    }
+    if (!await _showUndo(
+      '${p.title} at ${DateFormat('h:mm a').format(pick.start)}',
+    )) {
+      return;
+    }
+    try {
+      final current = await _priorityOn(today, p.id);
+      if (current != null) await place(current, p.date ?? today, p.sourceStart);
+    } catch (_) {
+      _showMessage("Couldn't undo the time.", error: true);
     }
   }
 
@@ -3588,6 +3758,34 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
 
   /// Events and timed priorities in one list, with the gaps between them.
   /// A priority linked to an event shares that event's row.
+  /// A priority dropped on the full-day timeline starts at [start] today;
+  /// one whose bottom edge was dragged keeps its start and lasts [minutes].
+  Future<void> _placePriority(
+    String path,
+    DateTime? start, {
+    int? minutes,
+  }) async {
+    final p = (_prioritySnapshot.value.data ?? const <DailyPriority>[])
+        .where((p) => p.reference.path == path)
+        .firstOrNull;
+    final at = start ?? p?.sourceStart;
+    if (p == null || at == null) return;
+    try {
+      await DailyPriorityService.editPriority(
+        p,
+        title: p.title,
+        date: DateUtils.dateOnly(at),
+        scheduledAt: at,
+        completed: p.completed,
+        reminderMinutes: p.reminderMinutes,
+        reminderTimeMinutes: p.reminderTimeMinutes,
+        planning: minutes == null ? null : {...p.planning, 'minutes': minutes},
+      );
+    } catch (_) {
+      if (mounted) _showMessage("Couldn't set the time.", error: true);
+    }
+  }
+
   Widget _buildTimeline() => ListenableBuilder(
     listenable: Listenable.merge([
       _prioritySnapshot,
@@ -3773,6 +3971,113 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         );
       }
 
+      // What a regular row says about an item, as the one chip its block
+      // on the full-day timeline has room for.
+      DayGridChip? chipFor(AgendaItem<_TimelineItem> entry) {
+        final event = entry.item.event;
+        final priority = entry.item.priority;
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        DayGridChip tinted(
+          String label,
+          IconData icon,
+          ({Color accent, Color fg, Color bg}) style, {
+          VoidCallback? onTap,
+        }) => DayGridChip(
+          label: label,
+          icon: icon,
+          foreground: dark ? style.accent : style.fg,
+          background: dark ? style.accent.withValues(alpha: .18) : style.bg,
+          onTap: onTap,
+        );
+        if (!entry.end.isAfter(now)) {
+          // Done with: how your body took it.
+          final reaction = event == null
+              ? null
+              : _reactions[event.sourceEventKey];
+          final style = reaction == null
+              ? null
+              : bodyReactionStyle(reaction.level);
+          return style == null
+              ? null
+              : tinted(style.label, style.icon, (
+                  accent: style.accent,
+                  fg: style.fg,
+                  bg: style.bg,
+                ));
+        }
+        final fit =
+            fits[event?.sourceEventKey ??
+                'priority:${priority!.reference.path}'];
+        final suggested = fit?.suggestedStart;
+        if (fit != null && fit.kind == EnergyFitKind.clash) {
+          // Short, so the time to move to is never the part cut off.
+          final phase = switch (fit.phase) {
+            EnergyPhase.groggy => 'your groggy start',
+            EnergyPhase.windDown => 'your wind-down',
+            _ => 'your dip',
+          };
+          final canMove =
+              fit.movable &&
+              suggested != null &&
+              (event != null ? !event.isPriorityLinked : !priority!.completed);
+          if (!canMove) {
+            return DayGridChip(
+              label: 'Lands in $phase',
+              foreground: dark ? colors.warning : const Color(0xFF8A5200),
+              background: dark
+                  ? colors.warning.withValues(alpha: .18)
+                  : const Color(0xFFFFF1DC),
+            );
+          }
+          // What is wrong and the tap that fixes it, in one.
+          return DayGridChip(
+            label:
+                'In $phase · Move to ${DateFormat.jm().format(suggested).replaceAll(':00', '')}',
+            foreground: Colors.white,
+            background: MyDayScreen.purple,
+            onTap: () => _openDayFix(
+              DayFix(
+                kind: DayFixKind.energySlot,
+                id: fit.id,
+                title: fit.item.event.title,
+                demandSaved: 0,
+                start: fit.item.event.start,
+                end: fit.item.event.end,
+                newStart: suggested,
+              ),
+              0,
+              _events,
+              snapshot.data ?? const <DailyPriority>[],
+              day: DateUtils.dateOnly(DateTime.now()),
+            ),
+          );
+        }
+        if (fit != null && fit.kind == EnergyFitKind.goodFit) {
+          return DayGridChip(
+            label: 'in ${energyPhasePhrase(fit.phase)} ✓',
+            foreground: colors.success,
+            background: Colors.transparent,
+          );
+        }
+        // A repeating meeting that usually raises or lowers your heart rate.
+        final pattern =
+            event == null || !_cognitiveInput(event).contributesToSchedule
+            ? null
+            : _patterns.bySeries[seriesKeyFor(event.event.recurringEventId)];
+        if (pattern == null) return null;
+        final style = patternStyle(pattern);
+        return tinted(
+          style.tag,
+          style.icon,
+          (accent: style.accent, fg: style.fg, bg: style.bg),
+          onTap: () => showMeetingPatternSheet(
+            context,
+            title: event!.title,
+            pattern: pattern,
+          ),
+        );
+      }
+
       final onlyEvents = earlier.every((i) => i.item.priority == null);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3792,50 +4097,88 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 10),
           ],
-          _SectionCard(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(
-                children: [
-                  if (earlier.isNotEmpty)
-                    _ListAction(
-                      icon: _showEarlier
-                          ? CupertinoIcons.chevron_down
-                          : CupertinoIcons.chevron_right,
-                      label:
-                          '${earlier.length} earlier ${onlyEvents ? (earlier.length == 1 ? 'event' : 'events') : (earlier.length == 1 ? 'item' : 'items')}',
-                      muted: true,
-                      onTap: () => setState(() => _showEarlier = !_showEarlier),
-                    ),
-                  if (_showEarlier)
-                    for (final entry in earlier) itemRow(entry, past: true),
-                  TimelineNowLine(now),
-                  for (final entry in agenda)
-                    switch (entry) {
-                      AgendaItem<_TimelineItem>() => itemRow(entry),
-                      AgendaOpening<_TimelineItem>(:final start, :final end) =>
-                        TimelineOpeningRow(
-                          start: start,
-                          label: end == null
-                              ? 'Open · rest of day'
-                              : 'Open · ${formatSpan(end.difference(start))}',
-                          onPlan: () => _planSlot(start, end),
-                        ),
-                      AgendaBreak<_TimelineItem>(:final minutes) =>
-                        TimelineBreakRow(minutes),
-                    },
-                  if (agenda.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        'Nothing else on your timeline today.',
-                        style: TextStyle(color: colors.textSecondary),
+          if (DuoPose.of(context).twoPane)
+            // Tall enough to fill the pane once the brief scrolls away.
+            DayGrid(
+              day: today,
+              now: now,
+              height: math.max(320, MediaQuery.sizeOf(context).height - 170),
+              blocks: [
+                for (final entry in items)
+                  DayGridBlock(
+                    id:
+                        entry.item.event?.sourceEventKey ??
+                        entry.item.priority!.reference.path,
+                    title:
+                        entry.item.event?.title ?? entry.item.priority!.title,
+                    start: entry.start,
+                    end: entry.end,
+                    color: entry.item.event?.color ?? timelineDoneGreen,
+                    onTap: entry.item.event != null
+                        ? () => _handleEventTap(entry.item.event!)
+                        : () => _editPriority(entry.item.priority!),
+                    // A priority with its own length; a calendar event's
+                    // times belong to the calendar.
+                    resizable:
+                        entry.item.event == null &&
+                        entry.item.priority!.sourceEnd == null &&
+                        !entry.item.priority!.completed,
+                    chip: chipFor(entry),
+                  ),
+              ],
+              onDrop: (drag, start) => _placePriority(drag.id, start),
+              onResize: (id, minutes) =>
+                  _placePriority(id, null, minutes: minutes),
+            )
+          else
+            _SectionCard(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  children: [
+                    if (earlier.isNotEmpty)
+                      _ListAction(
+                        icon: _showEarlier
+                            ? CupertinoIcons.chevron_down
+                            : CupertinoIcons.chevron_right,
+                        label:
+                            '${earlier.length} earlier ${onlyEvents ? (earlier.length == 1 ? 'event' : 'events') : (earlier.length == 1 ? 'item' : 'items')}',
+                        muted: true,
+                        onTap: () =>
+                            setState(() => _showEarlier = !_showEarlier),
                       ),
-                    ),
-                ],
+                    if (_showEarlier)
+                      for (final entry in earlier) itemRow(entry, past: true),
+                    TimelineNowLine(now),
+                    for (final entry in agenda)
+                      switch (entry) {
+                        AgendaItem<_TimelineItem>() => itemRow(entry),
+                        AgendaOpening<_TimelineItem>(
+                          :final start,
+                          :final end,
+                        ) =>
+                          TimelineOpeningRow(
+                            start: start,
+                            label: end == null
+                                ? 'Open · rest of day'
+                                : 'Open · ${formatSpan(end.difference(start))}',
+                            onPlan: () => _planSlot(start, end),
+                          ),
+                        AgendaBreak<_TimelineItem>(:final minutes) =>
+                          TimelineBreakRow(minutes),
+                      },
+                    if (agenda.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'Nothing else on your timeline today.',
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       );
     },
@@ -3845,9 +4188,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
 typedef _TimelineItem = ({_CalendarEvent? event, DailyPriority? priority});
 
 class _WatchSegment extends StatelessWidget {
-  const _WatchSegment(this.title, {required this.color});
+  const _WatchSegment(this.title, this.time, {required this.color});
 
   final String title;
+  final String time;
   final Color color;
 
   @override
@@ -3858,11 +4202,25 @@ class _WatchSegment extends StatelessWidget {
       color: color.withValues(alpha: .14),
       borderRadius: BorderRadius.circular(6),
     ),
-    child: Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Text(
+          time,
+          maxLines: 1,
+          style: TextStyle(color: color.withValues(alpha: .75), fontSize: 10),
+        ),
+      ],
     ),
   );
 }
@@ -3873,12 +4231,16 @@ class _ListAction extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.muted = false,
+    this.leaves = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool muted;
+
+  /// It opens another screen: a chevron on the right.
+  final bool leaves;
 
   @override
   Widget build(BuildContext context) {
@@ -3900,11 +4262,17 @@ class _ListAction extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
+            if (leaves)
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 18,
+                color: colors.textSecondary,
+              ),
           ],
         ),
       ),
@@ -3970,15 +4338,18 @@ Widget priorityRowForTesting({
 
 class _PriorityRow extends StatelessWidget {
   const _PriorityRow({
-    super.key,
     required this.priority,
     required this.onToggle,
     required this.onDelete,
+    this.checked,
     this.onDeleteAll,
     this.onEdit,
   });
 
   final DailyPriority priority;
+
+  /// Shown as done; ahead of [priority] while its check-off plays.
+  final bool? checked;
   final VoidCallback onToggle;
   final Future<void> Function() onDelete;
 
@@ -3998,12 +4369,13 @@ class _PriorityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.vivordoColors;
+    final completed = checked ?? priority.completed;
     final today = DateTime.now();
     final overdue = overdueSince(priority, today);
-    // A carried-over priority says where it came from instead of its time.
-    final (pill, pillColor) = overdue != null
-        ? (overdueLabel(overdue, today), const Color(0xFFE5484D))
-        : (_timeLabel, MyDayScreen.purple);
+    // A carried-over priority says where it came from under its title,
+    // instead of its time.
+    final pill = overdue != null ? null : _timeLabel;
+    const pillColor = MyDayScreen.purple;
     final pillBadge = pill == null
         ? null
         : Container(
@@ -4040,8 +4412,8 @@ class _PriorityRow extends StatelessWidget {
             Semantics(
               container: true,
               button: true,
-              checked: priority.completed,
-              label: priority.completed ? 'Mark not complete' : 'Mark complete',
+              checked: completed,
+              label: completed ? 'Mark not complete' : 'Mark complete',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
@@ -4058,18 +4430,18 @@ class _PriorityRow extends StatelessWidget {
                         width: 28,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: priority.completed
+                          color: completed
                               ? const Color(0xFF54C75B)
                               : Colors.transparent,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: priority.completed
+                            color: completed
                                 ? const Color(0xFF54C75B)
                                 : MyDayScreen.muted,
                             width: 2,
                           ),
                         ),
-                        child: priority.completed
+                        child: completed
                             ? const Icon(
                                 CupertinoIcons.checkmark,
                                 color: Colors.white,
@@ -4092,16 +4464,26 @@ class _PriorityRow extends StatelessWidget {
                     Text(
                       priority.title,
                       style: TextStyle(
-                        color: priority.completed
+                        color: completed
                             ? colors.textSecondary
                             : colors.textPrimary,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        decoration: priority.completed
+                        decoration: completed
                             ? TextDecoration.lineThrough
                             : null,
                       ),
                     ),
+                    // Red, so a late one still stands out in its quiet group.
+                    if (overdue != null)
+                      Text(
+                        overdueLabel(overdue, today),
+                        style: TextStyle(
+                          color: colors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     // At large text the pill goes under the title, so the
                     // title keeps the row's width.
                     if (pillBadge != null && stacked) ...[
@@ -4119,6 +4501,52 @@ class _PriorityRow extends StatelessWidget {
                 child: pillBadge,
               ),
             ],
+            // Unfolded, the timeline is across the hinge: drag this onto a
+            // time there.
+            if (DuoPose.of(context).twoPane && !completed)
+              Draggable<DayGridDrag>(
+                // The drop lands at the finger, not the grip's corner.
+                dragAnchorStrategy: pointerDragAnchorStrategy,
+                data: DayGridDrag(
+                  id: priority.reference.path,
+                  title: priority.title,
+                  minutes: priorityMinutes(priority) ?? 30,
+                ),
+                feedback: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: MyDayScreen.purple,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      priority.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                child: Semantics(
+                  label: 'Drag onto the timeline',
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(10, 8, 0, 8),
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      color: MyDayScreen.muted,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -4188,16 +4616,6 @@ class _CalendarEvent {
 
   String get timeLabel =>
       isAllDay ? 'All day' : DateFormat('h:mm a').format(start);
-
-  CalendarPriorityCandidate get priorityCandidate => CalendarPriorityCandidate(
-    sourceEventKey: sourceEventKey,
-    title: title,
-    start: start,
-    end: end,
-    isAllDay: isAllDay,
-    isRecurring: isRecurring,
-    attendeeCount: attendeeCount,
-  );
 
   String get durationLabel {
     if (isAllDay) return 'All-day event';

@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../widgets/visible_stream_builder.dart';
 import '../widgets/contextual_insight_bar.dart';
+import '../widgets/duo_layout.dart';
 import '../src/services/active_workout_navigation.dart';
 import '../widgets/workout_rest_timer.dart';
 import '../widgets/training_load_card.dart';
@@ -289,146 +290,178 @@ class _FitnessScreenState extends State<FitnessScreen> {
         title: 'Fitness',
         threshold: 48,
         child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 150),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // At large text the actions go under the title, so the
-                // title keeps the width.
-                Builder(
-                  builder: (context) {
-                    final title = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Fitness',
-                          // Large titles stop growing at 1.5x, as in iOS.
-                          textScaler: MediaQuery.textScalerOf(
-                            context,
-                          ).clamp(maxScaleFactor: 1.5),
-                          style: TextStyle(
-                            fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          DateFormat('EEEE, MMMM d').format(DateTime.now()),
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
-                      ],
-                    );
-                    final actions = Row(
-                      key: widget.actionsKey,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8),
-                          child: _WorkoutStreakPill(),
-                        ),
-                        IconButton(
-                          onPressed: _openGoals,
-                          tooltip: 'Goals',
-                          icon: const Icon(
-                            CupertinoIcons.scope,
-                            color: _purple,
-                          ),
-                        ),
-                      ],
-                    );
-                    return MediaQuery.textScalerOf(context).scale(34) > 46
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [title, actions],
-                          )
-                        : Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: title),
-                              actions,
-                            ],
-                          );
-                  },
-                ),
-                const SizedBox(height: 18),
-                KeyedSubtree(
-                  key: widget.ringsKey,
-                  child: _TodayActivityRings(onTap: _openMonthlyRings),
-                ),
-                const SizedBox(height: 12),
-                ValueListenableBuilder<bool>(
-                  key: widget.buttonsKey,
-                  valueListenable: FitnessWorkoutTimerState.isRunning,
-                  builder: (context, isWorkoutRunning, _) => Row(
+          child: _buildPage(
+            today: [
+              // At large text the actions go under the title, so the
+              // title keeps the width.
+              Builder(
+                builder: (context) {
+                  final title = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 52,
-                          child: FilledButton.icon(
-                            onPressed: _startWorkout,
-                            icon: Icon(
-                              isWorkoutRunning && _activeWorkoutDraft != null
-                                  ? CupertinoIcons.timer
-                                  : Icons.fitness_center_rounded,
-                            ),
-                            label: _WorkoutButtonLabel(
-                              draft: isWorkoutRunning
-                                  ? _activeWorkoutDraft
-                                  : null,
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _purple,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                          ),
+                      Text(
+                        'Fitness',
+                        // Large titles stop growing at 1.5x, as in iOS.
+                        textScaler: MediaQuery.textScalerOf(
+                          context,
+                        ).clamp(maxScaleFactor: 1.5),
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          color: colors.textPrimary,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      SizedBox(
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          onPressed: _logActivity,
-                          icon: const Icon(CupertinoIcons.add),
-                          label: const Text(
-                            'Log activity',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _purple,
-                            side: BorderSide(
-                              color: _purple.withValues(alpha: .45),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        DateFormat('EEEE, MMMM d').format(DateTime.now()),
+                        style: TextStyle(color: colors.textSecondary),
                       ),
                     ],
-                  ),
+                  );
+                  final actions = Row(
+                    key: widget.actionsKey,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: _WorkoutStreakPill(),
+                      ),
+                      IconButton(
+                        onPressed: _openGoals,
+                        tooltip: 'Goals',
+                        icon: const Icon(CupertinoIcons.scope, color: _purple),
+                      ),
+                    ],
+                  );
+                  return MediaQuery.textScalerOf(context).scale(34) > 46
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [title, actions],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: title),
+                            actions,
+                          ],
+                        );
+                },
+              ),
+              const SizedBox(height: 18),
+              KeyedSubtree(
+                key: widget.ringsKey,
+                child: _TodayActivityRings(onTap: _openMonthlyRings),
+              ),
+              const SizedBox(height: 12),
+              ValueListenableBuilder<bool>(
+                key: widget.buttonsKey,
+                valueListenable: FitnessWorkoutTimerState.isRunning,
+                builder: (context, isWorkoutRunning, _) => Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 52,
+                        child: FilledButton.icon(
+                          onPressed: _startWorkout,
+                          icon: Icon(
+                            isWorkoutRunning && _activeWorkoutDraft != null
+                                ? CupertinoIcons.timer
+                                : Icons.fitness_center_rounded,
+                          ),
+                          label: _WorkoutButtonLabel(
+                            draft: isWorkoutRunning
+                                ? _activeWorkoutDraft
+                                : null,
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _purple,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        onPressed: _logActivity,
+                        icon: const Icon(CupertinoIcons.add),
+                        label: const Text(
+                          'Log activity',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _purple,
+                          side: BorderSide(
+                            color: _purple.withValues(alpha: .45),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const _SuggestRoutineRow(),
-                const SizedBox(height: 24),
-                KeyedSubtree(
-                  key: widget.weekKey,
-                  child: _ThisWeekCard(strengthGoals: _strengthGoals),
-                ),
-                const _TrainingLoadSection(),
-                const SizedBox(height: 24),
-                KeyedSubtree(key: widget.recentKey, child: const _RecentFeed()),
-                const SizedBox(height: 24),
-                KeyedSubtree(
-                  key: widget.bodyKey,
-                  child: _BodyCard(_recentDays),
-                ),
-              ],
-            ),
+              ),
+              const _SuggestRoutineRow(),
+            ],
+            week: [
+              const SizedBox(height: 24),
+              KeyedSubtree(
+                key: widget.weekKey,
+                child: _ThisWeekCard(strengthGoals: _strengthGoals),
+              ),
+              const _TrainingLoadSection(),
+            ],
+            rest: [
+              const SizedBox(height: 24),
+              KeyedSubtree(key: widget.recentKey, child: const _RecentFeed()),
+              const SizedBox(height: 24),
+              KeyedSubtree(key: widget.bodyKey, child: _BodyCard(_recentDays)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  final _detail = ValueNotifier<Widget?>(null);
+
+  /// One scrolling column on a phone. On an unfolded iPhone Duo today's
+  /// activity, the buttons, Recent and Body keep the right pane, where the
+  /// closed phone had them; the week takes the left, and a recent workout
+  /// opens over it.
+  Widget _buildPage({
+    required List<Widget> today,
+    required List<Widget> week,
+    required List<Widget> rest,
+  }) {
+    Widget scroll(List<Widget> children, {double right = 18}) =>
+        SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(18, 22, right, 150),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        );
+    if (!DuoPose.of(context).twoPane) {
+      return scroll([...today, ...week, ...rest]);
+    }
+    return DuoDetail(
+      detail: _detail,
+      child: DuoPanes(
+        cover: scroll([...today, ...rest]),
+        extra: DuoDetail.pane(
+          _detail,
+          ColoredBox(
+            color: context.vivordoColors.page,
+            // The week opens with the gap from the section above it.
+            child: scroll(week.skip(1).toList(), right: 0),
           ),
         ),
       ),
@@ -470,8 +503,20 @@ class _FitnessScreenState extends State<FitnessScreen> {
     if (mounted) setState(() {});
   }
 
-  void _openMonthlyRings() =>
+  void _openMonthlyRings() {
+    if (!DuoPose.of(context).twoPane) {
       showAppleSheet<void>(context, builder: (_) => const MonthlyRingsSheet());
+      return;
+    }
+    // Unfolded, it takes the pane across the hinge; Done returns the week.
+    _detail.value = Material(
+      color: context.vivordoColors.page,
+      child: const Align(
+        alignment: Alignment.topCenter,
+        child: MonthlyRingsSheet(),
+      ),
+    );
+  }
 }
 
 class _TodayActivityRings extends StatefulWidget {
@@ -635,11 +680,11 @@ class _TodayActivityRingsState extends State<_TodayActivityRings>
                 snapshot.hasData && !hasActivityData(history.values);
             return Material(
               color: Colors.transparent,
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
               clipBehavior: Clip.antiAlias,
               child: Ink(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: const Color(0xFFAA91FF).withValues(alpha: .6),
                   ),
@@ -673,14 +718,18 @@ class _TodayActivityRingsState extends State<_TodayActivityRings>
                                     'calories ${(progress[1] * 100).round()}%, '
                                     'exercise ${(progress[2] * 100).round()}%',
                                 child: ExcludeSemantics(
-                                  child: CustomPaint(
-                                    painter: ActivityRingsPainter(
-                                      move: progress[0],
-                                      exercise: progress[1],
-                                      stand: progress[2],
-                                      moveColor: Colors.white,
-                                      trackColor: Colors.white.withValues(
-                                        alpha: .18,
+                                  // On unfold the rings sweep round to
+                                  // today's values.
+                                  child: DuoUnfoldIn.custom(
+                                    builder: (context, t) => CustomPaint(
+                                      painter: ActivityRingsPainter(
+                                        move: progress[0] * t,
+                                        exercise: progress[1] * t,
+                                        stand: progress[2] * t,
+                                        moveColor: Colors.white,
+                                        trackColor: Colors.white.withValues(
+                                          alpha: .18,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -706,7 +755,7 @@ class _TodayActivityRingsState extends State<_TodayActivityRings>
                                         ? 'Connect Apple Health'
                                         : '${3 - open.length} of 3 closed',
                                     style: const TextStyle(
-                                      fontSize: 21,
+                                      fontSize: 22,
                                       fontWeight: FontWeight.w800,
                                       color: Colors.white,
                                     ),
@@ -821,6 +870,8 @@ class _WorkoutStreakPillState extends State<_WorkoutStreakPill> {
           final streak = WorkoutService.calculateCurrentStreak(
             snapshot.data ?? const [],
           );
+          // Nothing to show off yet.
+          if (streak == 0) return const SizedBox.shrink();
           return _PillButton(
             icon: CupertinoIcons.flame_fill,
             label: '$streak-day streak',
@@ -1096,8 +1147,9 @@ class _ThisWeekCardState extends State<_ThisWeekCard> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            for (final day in days)
+                            for (final (index, day) in days.indexed)
                               _WeekDayBar(
+                                order: .5 + .5 * index / days.length,
                                 letter: 'MTWTFSS'[day.date.weekday - 1],
                                 fraction: maxMinutes == 0
                                     ? 0
@@ -1182,7 +1234,7 @@ class _SuggestRoutineRow extends StatelessWidget {
       child: Material(
         color: colors.card,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: _purple.withValues(alpha: .35)),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1204,7 +1256,7 @@ class _SuggestRoutineRow extends StatelessWidget {
                   height: 36,
                   decoration: BoxDecoration(
                     color: _purple.withValues(alpha: .14),
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
                     CupertinoIcons.sparkles,
@@ -1285,7 +1337,7 @@ class _TrainingLoadSectionState extends State<_TrainingLoadSection> {
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: colors.card,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: colors.border),
                     ),
                     child: Column(
@@ -1322,12 +1374,15 @@ class _TrainingLoadSectionState extends State<_TrainingLoadSection> {
 
 class _WeekDayBar extends StatelessWidget {
   const _WeekDayBar({
+    required this.order,
     required this.letter,
     required this.fraction,
     required this.isToday,
     required this.workout,
   });
 
+  /// Its turn when the bars rise on unfold: 0 first, 1 last.
+  final double order;
   final String letter;
   final double fraction;
   final bool isToday, workout;
@@ -1336,14 +1391,17 @@ class _WeekDayBar extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     mainAxisAlignment: MainAxisAlignment.end,
     children: [
-      Container(
-        width: 16,
-        height: math.max(4, fraction * 60),
-        decoration: BoxDecoration(
-          color: fraction == 0
-              ? context.vivordoColors.input
-              : _purple.withValues(alpha: isToday ? 1 : .55),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+      DuoUnfoldIn.rise(
+        order: order,
+        child: Container(
+          width: 16,
+          height: math.max(4, fraction * 60),
+          decoration: BoxDecoration(
+            color: fraction == 0
+                ? context.vivordoColors.input
+                : _purple.withValues(alpha: isToday ? 1 : .55),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+          ),
         ),
       ),
       const SizedBox(height: 6),
@@ -1692,7 +1750,7 @@ class _RecentWorkoutRow extends StatelessWidget {
 
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _showSummary(context),
@@ -1727,13 +1785,8 @@ class _RecentWorkoutRow extends StatelessWidget {
     return '${minutes}m ${remainingSeconds}s';
   }
 
-  Future<void> _showSummary(BuildContext context) {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => WorkoutSummaryScreen(workout: workout),
-      ),
-    );
-  }
+  void _showSummary(BuildContext context) =>
+      DuoDetail.open(context, WorkoutSummaryScreen(workout: workout));
 }
 
 String _recentDayLabel(DateTime date) {
@@ -2039,7 +2092,7 @@ class _FitnessGoalsScreenState extends State<FitnessGoalsScreen> {
             gradient: const LinearGradient(
               colors: [Color(0xFF7667F4), Color(0xFF5845DF)],
             ),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2271,7 +2324,9 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
       (total, exercise) =>
           exercise.isDistanceExercise || exercise.isSportsExercise
           ? total
-          : total + exercise.sets.length,
+          : total +
+                exercise.sets.length +
+                exercise.sets.where((set) => set.partner != null).length,
     );
   }
 
@@ -2610,7 +2665,9 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
         ? await _refreshTrackedDistance(force: true)
         : null;
     if (!mounted) return;
-    for (final set in exercises.expand((exercise) => exercise.sets)) {
+    for (final set in exercises.expand(
+      (exercise) => exercise.sets.expand((set) => set.rows),
+    )) {
       set.invalid = false;
     }
     var assignedTrackedDistance = false;
@@ -2654,44 +2711,83 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
         return (weightLbs: units.liftToLbs(weight), reps: count);
       }
 
-      final sets = <WorkoutSetRecord>[];
-      for (final set in exercise.sets) {
-        // Untouched rows are dropped; half-filled ones are outlined.
-        if (set.isEmpty) continue;
+      // Untouched rows are dropped; half-filled ones are outlined. Only the
+      // exercise's own sets are per side, not its drops or superset rows.
+      WorkoutSetRecord? record(
+        _WorkoutSet set, {
+        bool perSide = false,
+        List<WorkoutSetRecord> drops = const [],
+      }) {
         final left = side(set.lbs, set.reps);
-        final right = exercise.perSide
-            ? side(set.lbsRight, set.repsRight)
-            : null;
-        if (left == null || (exercise.perSide && right == null)) {
+        final right = perSide ? side(set.lbsRight, set.repsRight) : null;
+        if (left == null || (perSide && right == null)) {
           set.invalid = true;
-          continue;
+          return null;
         }
-        sets.add(
-          right == null
-              ? WorkoutSetRecord(
-                  weightLbs: left.weightLbs,
-                  reps: left.reps,
-                  loggedAt: set.loggedAt,
-                )
-              : WorkoutSetRecord.perSide(
-                  left: left,
-                  right: right,
-                  loggedAt: set.loggedAt,
-                ),
+        if (right == null) {
+          return WorkoutSetRecord(
+            weightLbs: left.weightLbs,
+            reps: left.reps,
+            loggedAt: set.loggedAt,
+            drops: drops,
+          );
+        }
+        final both = WorkoutSetRecord.perSide(
+          left: left,
+          right: right,
+          loggedAt: set.loggedAt,
+        );
+        return WorkoutSetRecord(
+          weightLbs: both.weightLbs,
+          reps: both.reps,
+          loggedAt: both.loggedAt,
+          left: left,
+          right: right,
+          drops: drops,
         );
       }
-      if (sets.isEmpty) continue;
-      records.add(
-        WorkoutExerciseRecord(
-          name: exercise.definition.name,
-          category: exercise.definition.category,
-          sets: sets,
-        ),
-      );
+
+      final sets = <WorkoutSetRecord>[];
+      final partnerSets = <WorkoutSetRecord>[];
+      for (final set in exercise.sets) {
+        final drops = [
+          for (final drop in set.drops)
+            if (!drop.isEmpty) ?record(drop),
+        ];
+        // Drops need the set they come after.
+        if (!set.isEmpty || drops.isNotEmpty) {
+          if (record(set, perSide: exercise.perSide, drops: drops)
+              case final saved?) {
+            sets.add(saved);
+          }
+        }
+        if (set.partner case final partner? when !partner.isEmpty) {
+          if (record(partner) case final saved?) partnerSets.add(saved);
+        }
+      }
+      if (sets.isNotEmpty) {
+        records.add(
+          WorkoutExerciseRecord(
+            name: exercise.definition.name,
+            category: exercise.definition.category,
+            sets: sets,
+          ),
+        );
+      }
+      if (exercise.superset case final partner? when partnerSets.isNotEmpty) {
+        records.add(
+          WorkoutExerciseRecord(
+            name: partner.name,
+            category: partner.category,
+            sets: partnerSets,
+            supersetWith: exercise.definition.name,
+          ),
+        );
+      }
     }
 
     final firstInvalid = exercises
-        .expand((exercise) => exercise.sets)
+        .expand((exercise) => exercise.sets.expand((set) => set.rows))
         .where((set) => set.invalid)
         .firstOrNull;
     if (firstInvalid != null) {
@@ -2776,6 +2872,22 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
   Widget build(BuildContext context) {
     final colors = context.vivordoColors;
     final busy = saving || savingTemplate;
+    final twoPane = DuoPose.of(context).twoPane;
+    // Counts as part of the set fields, so adjusting rest while typing a
+    // weight or reps keeps the keyboard up; any other tap still closes it.
+    final rest = TextFieldTapRegion(
+      child: WorkoutRestTimer(
+        onDeadlineChanged: (deadline) =>
+            NotificationService().updateRestTimerNotification(deadline),
+        loadPreset: ActiveWorkoutStorage.readRestPreset,
+        onPresetChanged: (seconds) => unawaited(
+          ActiveWorkoutStorage.writeRestPreset(seconds).catchError(
+            (Object error) =>
+                debugPrint('Could not save rest timer preset: $error'),
+          ),
+        ),
+      ),
+    );
     return Scaffold(
       backgroundColor: colors.page,
       appBar: AppBar(
@@ -2820,28 +2932,15 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
           const SizedBox(width: 6),
         ],
       ),
-      // Counts as part of the set fields, so adjusting rest while typing a
-      // weight or reps keeps the keyboard up; any other tap still closes it.
-      bottomNavigationBar: TextFieldTapRegion(
-        child: WorkoutRestTimer(
-          onDeadlineChanged: (deadline) =>
-              NotificationService().updateRestTimerNotification(deadline),
-          loadPreset: ActiveWorkoutStorage.readRestPreset,
-          onPresetChanged: (seconds) => unawaited(
-            ActiveWorkoutStorage.writeRestPreset(seconds).catchError(
-              (Object error) =>
-                  debugPrint('Could not save rest timer preset: $error'),
-            ),
-          ),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-        children: [
+      // Unfolded, the rest bar stays under the timer on the right.
+      bottomNavigationBar: twoPane ? null : rest,
+      body: _buildBody(
+        rest,
+        top: [
           Container(
             padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: const Color(0xFFAA91FF).withValues(alpha: .6),
               ),
@@ -2914,7 +3013,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
             padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
             decoration: BoxDecoration(
               color: colors.card,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: colors.border),
             ),
             child: Row(
@@ -2924,7 +3023,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                   height: 34,
                   decoration: BoxDecoration(
                     color: _purple.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
                     CupertinoIcons.person_2_fill,
@@ -2965,6 +3064,8 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
               ],
             ),
           ),
+        ],
+        exerciseCards: [
           if (exercises.isNotEmpty) ...[
             const SizedBox(height: 6),
             const _SectionHeader('Exercises'),
@@ -2981,7 +3082,9 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                 unawaited(draft.persist());
               },
               onRemove: () async {
-                final filled = exercise.sets.where((set) => !set.isEmpty);
+                final filled = exercise.sets.where(
+                  (set) => set.rows.any((row) => !row.isEmpty),
+                );
                 if (filled.isNotEmpty &&
                     !await confirmAction(
                       context,
@@ -3005,6 +3108,8 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
             ),
             const SizedBox(height: 10),
           ],
+        ],
+        actions: [
           const SizedBox(height: 12),
           SizedBox(
             height: 52,
@@ -3019,7 +3124,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
                 backgroundColor: _purple,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
@@ -3035,6 +3140,41 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// One list on a phone. On an unfolded iPhone Duo the timer, the add
+  /// buttons and the rest bar keep the right pane, where the closed phone
+  /// had them, and the exercises take the left.
+  Widget _buildBody(
+    Widget rest, {
+    required List<Widget> top,
+    required List<Widget> exerciseCards,
+    required List<Widget> actions,
+  }) {
+    if (!DuoPose.of(context).twoPane) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+        children: [...top, ...exerciseCards, ...actions],
+      );
+    }
+    return DuoPanes(
+      opens: false,
+      cover: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(0, 8, 18, 24),
+              children: [...top, ...actions],
+            ),
+          ),
+          rest,
+        ],
+      ),
+      extra: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 0, 24),
+        children: exerciseCards,
       ),
     );
   }
@@ -3075,7 +3215,7 @@ class _WorkoutElapsedLabelState extends State<_WorkoutElapsedLabel> {
         '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
     return Text(
       elapsed,
-      style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w800),
+      style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800),
     );
   }
 }
@@ -3180,7 +3320,7 @@ class _SavedWorkoutsScreenState extends State<_SavedWorkoutsScreen> {
                     filled: true,
                     fillColor: context.vivordoColors.input,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(20),
                       borderSide: BorderSide(
                         color: context.vivordoColors.border,
                       ),
@@ -3288,7 +3428,7 @@ class _SavedWorkoutsScreenState extends State<_SavedWorkoutsScreen> {
                     minimumSize: const Size.fromHeight(54),
                     backgroundColor: _purple,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   child: const Text(
@@ -3334,7 +3474,7 @@ class _SavedWorkoutPickerRow extends StatelessWidget {
               height: 48,
               decoration: BoxDecoration(
                 color: _purple.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.fitness_center_rounded, color: _purple),
             ),
@@ -3458,8 +3598,17 @@ class _WorkoutSet {
   /// Finds the row to scroll to when [invalid].
   final rowKey = GlobalKey();
 
+  /// Drop set: lighter rows straight after this set.
+  final List<_WorkoutSet> drops = [];
+
+  /// The superset exercise's row done after this set.
+  _WorkoutSet? partner;
+
   bool get isEmpty =>
       [lbs, reps, lbsRight, repsRight].every((value) => value.trim().isEmpty);
+
+  /// This row, its drops and its superset row.
+  Iterable<_WorkoutSet> get rows => [this, ...drops, ?partner];
 
   Map<String, dynamic> toJson() => {
     'lbs': lbs,
@@ -3468,7 +3617,25 @@ class _WorkoutSet {
     if (repsRight.isNotEmpty) 'repsRight': repsRight,
     'previous': previous?.toMap(),
     'loggedAt': ?loggedAt?.toIso8601String(),
+    if (drops.isNotEmpty) 'drops': [for (final drop in drops) drop.toJson()],
+    'partner': ?partner?.toJson(),
   };
+
+  static _WorkoutSet fromJson(Map<String, dynamic> map) {
+    final set = _WorkoutSet(previous: _previousSetFromJson(map['previous']))
+      ..lbs = map['lbs'] as String? ?? ''
+      ..reps = map['reps'] as String? ?? ''
+      ..lbsRight = map['lbsRight'] as String? ?? ''
+      ..repsRight = map['repsRight'] as String? ?? ''
+      ..loggedAt = DateTime.tryParse(map['loggedAt'] as String? ?? '');
+    for (final drop in map['drops'] as List? ?? const []) {
+      if (drop is Map) set.drops.add(fromJson(Map<String, dynamic>.from(drop)));
+    }
+    if (map['partner'] case final Map partner) {
+      set.partner = fromJson(Map<String, dynamic>.from(partner));
+    }
+    return set;
+  }
 }
 
 WorkoutSetRecord? _previousSetFromJson(dynamic value) {
@@ -3555,6 +3722,55 @@ class _WorkoutExercise {
     }
   }
 
+  /// Done one set at a time straight after each set of this exercise.
+  _ExerciseDefinition? superset;
+
+  /// The superset exercise's last sets, for its rows' Previous.
+  final List<WorkoutSetRecord> supersetPrevious = [];
+
+  /// A new set row, with a superset row under it when there is a superset.
+  _WorkoutSet newSet() {
+    final index = sets.length;
+    final partners = sets.where((set) => set.partner != null).length;
+    return _WorkoutSet(previous: previousSets.elementAtOrNull(index))
+      ..partner = superset == null
+          ? null
+          : _WorkoutSet(previous: supersetPrevious.elementAtOrNull(partners));
+  }
+
+  /// Sets or clears the superset, with fresh rows for it under set [from]
+  /// and every set after it.
+  void setSuperset(_ExerciseDefinition? partner, {int from = 0}) {
+    superset = partner;
+    supersetPrevious.clear();
+    for (final (index, set) in sets.indexed) {
+      set.partner = partner == null || index < from ? null : _WorkoutSet();
+    }
+  }
+
+  /// Superset rows for set [from] onwards, where they're missing.
+  void addSupersetRows(int from) {
+    for (final set in sets.skip(from)) {
+      set.partner ??= _WorkoutSet();
+    }
+    _previousForPartners();
+  }
+
+  void applySupersetHistory(List<WorkoutSetRecord> history) {
+    supersetPrevious
+      ..clear()
+      ..addAll(history);
+    _previousForPartners();
+  }
+
+  /// The superset's last sets, in order, on its rows.
+  void _previousForPartners() {
+    final partners = sets.map((set) => set.partner).nonNulls;
+    for (final (index, partner) in partners.indexed) {
+      partner.previous ??= supersetPrevious.elementAtOrNull(index);
+    }
+  }
+
   String get name => definition.name;
 
   /// "Target 4 × 6-8", or null without targets.
@@ -3574,6 +3790,10 @@ class _WorkoutExercise {
     'historyLoaded': historyLoaded,
     'previousSets': previousSets.map((s) => s.toMap()).toList(),
     'sets': sets.map((set) => set.toJson()).toList(),
+    if (superset case final partner?) ...{
+      'superset': {'name': partner.name, 'category': partner.category},
+      'supersetPrevious': supersetPrevious.map((s) => s.toMap()).toList(),
+    },
   };
 
   factory _WorkoutExercise.fromJson(Map<String, dynamic> json) {
@@ -3597,19 +3817,21 @@ class _WorkoutExercise {
       exercise.sets
         ..clear()
         ..addAll(
-          savedSets.whereType<Map>().map((value) {
-            final map = Map<String, dynamic>.from(value);
-            final set = _WorkoutSet(
-              previous: _previousSetFromJson(map['previous']),
-            );
-            set.lbs = map['lbs'] as String? ?? '';
-            set.reps = map['reps'] as String? ?? '';
-            set.lbsRight = map['lbsRight'] as String? ?? '';
-            set.repsRight = map['repsRight'] as String? ?? '';
-            set.loggedAt = DateTime.tryParse(map['loggedAt'] as String? ?? '');
-            return set;
-          }),
+          savedSets.whereType<Map>().map(
+            (value) => _WorkoutSet.fromJson(Map<String, dynamic>.from(value)),
+          ),
         );
+    }
+    if (json['superset'] case final Map partner) {
+      exercise.superset = _ExerciseDefinition(
+        name: partner['name'] as String? ?? 'Exercise',
+        category: partner['category'] as String? ?? 'Other',
+      );
+      exercise.supersetPrevious.addAll(
+        (json['supersetPrevious'] as List? ?? [])
+            .map(_previousSetFromJson)
+            .whereType<WorkoutSetRecord>(),
+      );
     }
     return exercise;
   }
@@ -4029,6 +4251,101 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
     if (chosen != null) _switchTo(chosen);
   }
 
+  static final _outlined = OutlinedButton.styleFrom(
+    minimumSize: const Size.fromHeight(46),
+    side: const BorderSide(color: _purple),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  );
+
+  /// The + after set [index]: a drop set there, or a superset from there.
+  void _addAfter(int index, String choice) => choice == 'drop'
+      ? _addDrop(exercise.sets[index])
+      : _pickSuperset(from: index);
+
+  /// A drop under [set], about 25% lighter than the row above it.
+  void _addDrop(_WorkoutSet set) {
+    final above = double.tryParse(
+      (set.drops.isEmpty ? set : set.drops.last).lbs,
+    );
+    final step = context.read<ThemeController>().units.liftWeight == MassUnit.kg
+        ? 2.5
+        : 5;
+    final lighter = above == null || above <= 0
+        ? null
+        : math.max(step, (above * .75 / step).round() * step);
+    set.drops.add(
+      _WorkoutSet()
+        ..lbs = lighter == null
+            ? ''
+            : lighter == lighter.roundToDouble()
+            ? '${lighter.round()}'
+            : '$lighter',
+    );
+    onChanged();
+  }
+
+  /// The superset exercise, picked on the Add Exercise screen, for set
+  /// [from] and every set after it.
+  Future<void> _pickSuperset({required int from}) async {
+    final picked = await Navigator.of(context).push<List<_ExerciseDefinition>>(
+      MaterialPageRoute(
+        builder: (_) => _AddExerciseScreen(
+          initiallySelected: [?exercise.superset],
+          supersetFor: exercise.name,
+        ),
+      ),
+    );
+    final partner = picked?.firstOrNull;
+    if (partner == null || !mounted) return;
+    if (partner.name == exercise.superset?.name) {
+      exercise.addSupersetRows(from);
+      onChanged();
+      return;
+    }
+    if (!await _changeSuperset(partner, from: from)) return;
+    try {
+      final history = await WorkoutService.loadLatestExerciseSets([
+        partner.name,
+      ]);
+      if (!mounted || exercise.superset?.name != partner.name) return;
+      exercise.applySupersetHistory(
+        history[partner.name.trim().toLowerCase()] ?? [],
+      );
+      onChanged();
+    } catch (error) {
+      debugPrint('Could not load previous superset sets: $error');
+    }
+  }
+
+  /// Swaps or removes the superset, checking first when its rows have
+  /// anything in them. False when the user keeps them.
+  Future<bool> _changeSuperset(
+    _ExerciseDefinition? partner, {
+    int from = 0,
+  }) async {
+    final current = exercise.superset;
+    final filled = exercise.sets.any((set) => set.partner?.isEmpty == false);
+    if (current != null &&
+        filled &&
+        !await confirmAction(
+          context,
+          title: partner == null
+              ? 'Remove the superset?'
+              : 'Change the superset?',
+          message:
+              'The ${current.name} sets entered with ${exercise.name} will '
+              'be removed.',
+          confirmLabel: partner == null ? 'Remove' : 'Change',
+          destructive: true,
+        )) {
+      return false;
+    }
+    if (!mounted) return false;
+    exercise.setSuperset(partner, from: from);
+    onChanged();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) => _Card(
     child: Column(
@@ -4110,6 +4427,20 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
                       ),
                     ),
                   ],
+                  if (exercise.superset case final partner?) ...[
+                    const SizedBox(height: 4),
+                    _SupersetTag(
+                      name: partner.name,
+                      // A swap keeps the rows where they start.
+                      onChange: () => _pickSuperset(
+                        from: math.max(
+                          0,
+                          exercise.sets.indexWhere((s) => s.partner != null),
+                        ),
+                      ),
+                      onRemove: () => _changeSuperset(null),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -4148,7 +4479,7 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             decoration: BoxDecoration(
               color: context.vivordoColors.cardMuted,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: const Row(
               children: [
@@ -4174,7 +4505,7 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               decoration: BoxDecoration(
                 color: context.vivordoColors.cardMuted,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
@@ -4273,7 +4604,8 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
           for (var index = 0; index < exercise.sets.length; index++) ...[
             _WorkoutSetRow(
               key: exercise.sets[index].rowKey,
-              number: index + 1,
+              label: '${index + 1}',
+              name: 'Set ${index + 1}',
               set: exercise.sets[index],
               perSide: exercise.perSide,
               repsHint: exercise.definition.targetReps,
@@ -4283,28 +4615,44 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
                 onChanged();
               },
             ),
-            if (index < exercise.sets.length - 1) const Divider(height: 14),
+            for (final (dropIndex, drop) in exercise.sets[index].drops.indexed)
+              _WorkoutSetRow(
+                key: drop.rowKey,
+                label: 'D',
+                name: 'Set ${index + 1} drop ${dropIndex + 1}',
+                set: drop,
+                onChanged: onChanged,
+                onRemove: () {
+                  exercise.sets[index].drops.removeAt(dropIndex);
+                  onChanged();
+                },
+              ),
+            if (exercise.sets[index].partner case final partner?)
+              _WorkoutSetRow(
+                key: partner.rowKey,
+                label: 'B',
+                name: 'Set ${index + 1} ${exercise.superset?.name ?? ''}',
+                set: partner,
+                onChanged: onChanged,
+                onRemove: () {
+                  exercise.sets[index].partner = null;
+                  onChanged();
+                },
+              ),
+            _AddAfterSet(
+              setNumber: index + 1,
+              onSelected: (choice) => _addAfter(index, choice),
+            ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           OutlinedButton.icon(
             onPressed: () {
-              final index = exercise.sets.length;
-              exercise.sets.add(
-                _WorkoutSet(
-                  previous: exercise.previousSets.elementAtOrNull(index),
-                ),
-              );
+              exercise.sets.add(exercise.newSet());
               onChanged();
             },
             icon: const Icon(CupertinoIcons.add),
             label: const Text('Add Set'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              side: const BorderSide(color: _purple),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
+            style: _outlined,
           ),
         ],
       ],
@@ -4366,7 +4714,8 @@ class _PerSideHeader extends StatelessWidget {
 class _WorkoutSetRow extends StatelessWidget {
   const _WorkoutSetRow({
     super.key,
-    required this.number,
+    required this.label,
+    required this.name,
     required this.set,
     required this.onChanged,
     required this.onRemove,
@@ -4374,7 +4723,11 @@ class _WorkoutSetRow extends StatelessWidget {
     this.repsHint,
   });
 
-  final int number;
+  /// The set number, or D for a drop and B for a superset row.
+  final String label;
+
+  /// "Set 2", "Set 2 drop 1": what VoiceOver reads before each field.
+  final String name;
   final _WorkoutSet set;
 
   /// Two columns, left and right, instead of one weight and reps.
@@ -4427,13 +4780,34 @@ class _WorkoutSetRow extends StatelessWidget {
     ),
   );
 
+  /// The set number, or a small D or B badge for a drop or superset row.
   Widget _number(double width) => SizedBox(
     width: width,
-    child: Text(
-      '$number',
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontWeight: FontWeight.w800),
-    ),
+    child: int.tryParse(label) != null
+        ? Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          )
+        : Center(
+            child: Container(
+              width: 22,
+              height: 20,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _purple.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: _purple,
+                ),
+              ),
+            ),
+          ),
   );
 
   Widget _remove(double width) => SizedBox(
@@ -4463,7 +4837,7 @@ class _WorkoutSetRow extends StatelessWidget {
         children: [
           _number(32),
           _field(
-            label: 'Set $number left weight, ${units.liftLabel}',
+            label: '$name left weight, ${units.liftLabel}',
             value: set.lbs,
             isReps: false,
             hint: lastLeft == null
@@ -4473,7 +4847,7 @@ class _WorkoutSetRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           _field(
-            label: 'Set $number left reps',
+            label: '$name left reps',
             value: set.reps,
             isReps: true,
             hint: lastLeft?.reps.toString() ?? repsHint,
@@ -4481,7 +4855,7 @@ class _WorkoutSetRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           _field(
-            label: 'Set $number right weight, ${units.liftLabel}',
+            label: '$name right weight, ${units.liftLabel}',
             value: set.lbsRight,
             isReps: false,
             hint: lastRight == null
@@ -4491,7 +4865,7 @@ class _WorkoutSetRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           _field(
-            label: 'Set $number right reps',
+            label: '$name right reps',
             value: set.repsRight,
             isReps: true,
             hint: lastRight?.reps.toString() ?? repsHint,
@@ -4517,14 +4891,14 @@ class _WorkoutSetRow extends StatelessWidget {
         ),
         _number(38),
         _field(
-          label: 'Set $number weight, ${units.liftLabel}',
+          label: '$name weight, ${units.liftLabel}',
           value: set.lbs,
           isReps: false,
           onValue: (value) => set.lbs = value,
         ),
         const SizedBox(width: 8),
         _field(
-          label: 'Set $number reps',
+          label: '$name reps',
           value: set.reps,
           isReps: true,
           hint: repsHint,
@@ -4534,6 +4908,124 @@ class _WorkoutSetRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The superset exercise, under the exercise's name: tap to change it, ✕
+/// to remove it.
+class _SupersetTag extends StatelessWidget {
+  const _SupersetTag({
+    required this.name,
+    required this.onChange,
+    required this.onRemove,
+  });
+
+  final String name;
+  final VoidCallback onChange;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: _purple.withValues(alpha: .14),
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: InkWell(
+            onTap: onChange,
+            borderRadius: BorderRadius.circular(99),
+            child: Semantics(
+              button: true,
+              label: 'Superset with $name. Change',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(9, 3, 2, 3),
+                child: Text(
+                  'Superset · $name',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _purple,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Remove superset',
+          onPressed: onRemove,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 24),
+          padding: EdgeInsets.zero,
+          icon: const Icon(CupertinoIcons.xmark, size: 12, color: _purple),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The line after a set, with a small + between its weight and reps for a
+/// drop set or a superset from that set.
+class _AddAfterSet extends StatelessWidget {
+  const _AddAfterSet({required this.setNumber, required this.onSelected});
+
+  final int setNumber;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 30,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        const Divider(height: 1),
+        // The set row's Previous and Set columns, then the gap between its
+        // two fields, then its ✕.
+        Row(
+          children: [
+            const SizedBox(width: 108),
+            Expanded(
+              child: Center(
+                child: IosPullDownMenu<String>(
+                  tooltip: 'Add to set $setNumber',
+                  onSelected: onSelected,
+                  actions: const [
+                    IosMenuAction(value: 'drop', label: 'Drop set'),
+                    IosMenuAction(value: 'superset', label: 'Superset…'),
+                  ],
+                  child: SizedBox(
+                    width: 44,
+                    height: 30,
+                    child: Center(
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: context.vivordoColors.card,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: _purple, width: 1.3),
+                        ),
+                        child: const Icon(
+                          CupertinoIcons.add,
+                          size: 12,
+                          color: _purple,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 44),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 List<WorkoutExerciseCatalogItem>? _librarySource;
@@ -4560,9 +5052,16 @@ List<_ExerciseDefinition> get _exerciseLibrary {
 }
 
 class _AddExerciseScreen extends StatefulWidget {
-  const _AddExerciseScreen({this.initiallySelected = const []});
+  const _AddExerciseScreen({
+    this.initiallySelected = const [],
+    this.supersetFor,
+  });
 
   final List<_ExerciseDefinition> initiallySelected;
+
+  /// Picking one exercise to superset with this one, rather than adding
+  /// exercises to the workout.
+  final String? supersetFor;
 
   @override
   State<_AddExerciseScreen> createState() => _AddExerciseScreenState();
@@ -4782,16 +5281,32 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
 
   void _toggle(_ExerciseDefinition exercise) {
     setState(() {
-      if (_selected.add(exercise.name)) {
-        // The active workout is ordered newest-first, so the last exercise
-        // the user adds becomes both the top card and the Live Activity title.
-        _selectedOrder.insert(0, exercise.name);
+      if (!_selected.contains(exercise.name)) {
+        _select(exercise.name);
       } else {
         _selected.remove(exercise.name);
         _selectedOrder.remove(exercise.name);
       }
     });
   }
+
+  void _select(String name) {
+    // A superset takes one exercise.
+    if (widget.supersetFor != null) {
+      _selected.clear();
+      _selectedOrder.clear();
+    }
+    // The active workout is ordered newest-first, so the last exercise the
+    // user adds becomes both the top card and the Live Activity title.
+    if (_selected.add(name)) _selectedOrder.insert(0, name);
+  }
+
+  /// For a superset: not the exercise itself, nor cardio or sports.
+  bool _offered(_ExerciseDefinition exercise) =>
+      widget.supersetFor == null ||
+      (exercise.name != widget.supersetFor &&
+          exercise.category != 'Cardio' &&
+          exercise.category != 'Sports');
 
   void _finish() {
     final definitionsByName = {
@@ -4887,7 +5402,7 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
     setState(() {
       if (matchingExercise == null) _customExercises.add(created);
       final selectedName = matchingExercise?.name ?? created.name;
-      if (_selected.add(selectedName)) _selectedOrder.insert(0, selectedName);
+      if (!_selected.contains(selectedName)) _select(selectedName);
     });
     try {
       await WorkoutService.saveCustomExercise(
@@ -4907,8 +5422,14 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
   @override
   Widget build(BuildContext context) {
     final results = _pickerResults;
-    final customResults = results.custom.map(_definitionFor).toList();
-    final exercises = results.defaults.map(_definitionFor).toList();
+    final customResults = results.custom
+        .map(_definitionFor)
+        .where(_offered)
+        .toList();
+    final exercises = results.defaults
+        .map(_definitionFor)
+        .where(_offered)
+        .toList();
     final noResults = customResults.isEmpty && exercises.isEmpty;
 
     return Scaffold(
@@ -4951,7 +5472,7 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
                   filled: true,
                   fillColor: context.vivordoColors.input,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     borderSide: BorderSide(color: context.vivordoColors.border),
                   ),
                 ),
@@ -5086,10 +5607,13 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                '${_selected.length} ${_selected.length == 1 ? 'exercise' : 'exercises'} selected',
-                style: const TextStyle(color: _muted),
-              ),
+              Text(switch (widget.supersetFor) {
+                final name? when _selected.isNotEmpty =>
+                  'Done after each $name set',
+                _? => 'Pick an exercise to superset',
+                null =>
+                  '${_selected.length} ${_selected.length == 1 ? 'exercise' : 'exercises'} selected',
+              }, style: const TextStyle(color: _muted)),
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: _selected.isEmpty ? null : _finish,
@@ -5097,12 +5621,17 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
                   minimumSize: const Size.fromHeight(54),
                   backgroundColor: _purple,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Add to Workout',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                child: Text(
+                  widget.supersetFor == null
+                      ? 'Add to Workout'
+                      : 'Add Superset',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -5233,7 +5762,7 @@ class _ExerciseIcon extends StatelessWidget {
       height: 48,
       decoration: BoxDecoration(
         color: color.withValues(alpha: .10),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(icon, color: color),
     );
@@ -5425,7 +5954,7 @@ class _ThirtyDayActivityRingsState extends State<_ThirtyDayActivityRings> {
                   '${number.format(calories.round())} of ${number.format(goals.activeCalories)} kcal, '
                   '${exercise.round()} of ${goals.exerciseMinutes} min',
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 onTap: () => setState(
                   () => _pickedDay = DateUtils.isSameDay(date, today)
                       ? null
@@ -5439,7 +5968,7 @@ class _ThirtyDayActivityRingsState extends State<_ThirtyDayActivityRings> {
                       color: isSelected
                           ? _purple.withValues(alpha: .08)
                           : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isSelected ? _purple : Colors.transparent,
                         width: 1.4,
@@ -5679,7 +6208,7 @@ class _IconBox extends StatelessWidget {
     height: 44,
     decoration: BoxDecoration(
       color: color.withValues(alpha: .11),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Icon(icon, color: color, size: 18.5),
   );
@@ -5737,7 +6266,7 @@ class _ActivityStat extends StatelessWidget {
     children: [
       Text(
         value,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 3),
       Text(label, style: const TextStyle(fontSize: 11, color: _muted)),

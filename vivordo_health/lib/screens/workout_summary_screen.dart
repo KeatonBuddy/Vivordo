@@ -402,7 +402,7 @@ class _WorkoutHeader extends StatelessWidget {
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             color: visual.color.withValues(alpha: .14),
           ),
           child: Icon(visual.icon, color: visual.color, size: 26),
@@ -460,7 +460,7 @@ class _HeroStats extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: const Color(0xFFAA91FF).withValues(alpha: .6),
         ),
@@ -520,7 +520,7 @@ class _HeroStat extends StatelessWidget {
           ),
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 32,
+            fontSize: 34,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -563,7 +563,7 @@ class _SummaryCard extends StatelessWidget {
             overview.headline,
             style: TextStyle(
               color: isDark ? Colors.white : colors.textPrimary,
-              fontSize: 21,
+              fontSize: 22,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -594,7 +594,7 @@ class _SummaryCard extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: color.withValues(alpha: .25)),
                       ),
                       child: Text(
@@ -914,7 +914,7 @@ class _ExerciseSummaryCard extends StatelessWidget {
                       exercise.name,
                       style: TextStyle(
                         color: isDark ? Colors.white : colors.textPrimary,
-                        fontSize: 18,
+                        fontSize: 17,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -925,6 +925,17 @@ class _ExerciseSummaryCard extends StatelessWidget {
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    if (exercise.supersetWith case final main?) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Superset with $main',
+                        style: const TextStyle(
+                          color: _summaryPurple,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
@@ -967,7 +978,7 @@ class _ExerciseSummaryCard extends StatelessWidget {
                 Text(
                   _units(context).formatDistance(exercise.distanceKm!),
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -998,6 +1009,14 @@ class _ExerciseSummaryCard extends StatelessWidget {
                   reps: reps,
                 ),
               const SizedBox(height: 8),
+              for (final drop in exercise.sets[index].drops) ...[
+                _SetRow(
+                  set: 'Drop',
+                  weight: _units(context).formatLift(drop.weightLbs),
+                  reps: '${drop.reps}',
+                ),
+                const SizedBox(height: 8),
+              ],
             ],
           ],
         ],
@@ -1106,7 +1125,10 @@ class _HeartRateCardState extends State<_HeartRateCard> {
                     start: widget.start,
                     end: widget.end,
                     spans: spans,
-                    names: [for (final e in widget.exercises) e.name],
+                    names: [
+                      for (var i = 0; i < widget.exercises.length; i++)
+                        _trackName(widget.exercises, i),
+                    ],
                     zoneColors: {
                       for (final zone in WorkoutZone.values)
                         zone: _zoneColor(context, zone),
@@ -1226,7 +1248,7 @@ class _HeartRateCardState extends State<_HeartRateCard> {
         if (span != null)
           Flexible(
             child: Text(
-              widget.exercises[span.index].name,
+              _trackName(widget.exercises, span.index),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1486,7 +1508,7 @@ class _HeartRatePainter extends CustomPainter {
         trackTop,
         x(span.end) - 1.5,
         trackTop + _trackHeight,
-        const Radius.circular(7),
+        const Radius.circular(8),
       );
       final on = span == active;
       canvas.drawRRect(
@@ -1618,7 +1640,7 @@ class _ProgressiveOverloadRecommendation extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: _summaryPurple.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _summaryPurple.withValues(alpha: .22)),
       ),
       child: Row(
@@ -1853,10 +1875,18 @@ class _WorkoutOverview {
               ? 'Strength Workout'
               : 'Workout'
         : workout.displayName;
+    // Drops add to the reps; they're part of the set before them.
     final totalReps = workout.exercises.fold<int>(
       0,
       (total, exercise) =>
-          total + exercise.sets.fold<int>(0, (sum, set) => sum + set.reps),
+          total +
+          exercise.sets.fold<int>(
+            0,
+            (sum, set) =>
+                sum +
+                set.reps +
+                set.drops.fold<int>(0, (dropped, drop) => dropped + drop.reps),
+          ),
     );
     final totalDistance = workout.exercises.fold<double>(
       0,
@@ -1963,6 +1993,14 @@ int _hardMinutes(WorkoutHeartRate heartRate) => _minutes(
 );
 
 /// Each placed exercise's highest reading, by its index in the workout.
+/// An exercise's name on the heart rate track: "Bench Press + Bent-Over
+/// Row" for a superset, whose span sits under the first.
+String _trackName(List<WorkoutExerciseRecord> exercises, int index) {
+  final name = exercises[index].name;
+  final next = exercises.elementAtOrNull(index + 1);
+  return next?.supersetWith == name ? '$name + ${next!.name}' : name;
+}
+
 Map<int, int> _exercisePeaks(
   WorkoutHeartRate? heartRate,
   List<WorkoutExerciseSpan>? spans,

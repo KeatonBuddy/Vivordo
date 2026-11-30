@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart' show VelocityTracker;
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../theme/vivordo_theme.dart';
+import 'duo_layout.dart';
 
 /// Apple-style building blocks shared across the app: alerts, action sheets,
 /// toasts, form and info sheets, and small controls. Use these instead of
@@ -91,7 +93,7 @@ class AppleAlert extends StatelessWidget {
       backgroundColor: colors.card,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 50),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
@@ -213,6 +215,7 @@ Future<T?> showAppleAlert<T>(
   required List<AppleAlertAction<T>> actions,
 }) => showDialog<T>(
   context: context,
+  anchorPoint: duoTrailingHalf,
   // An iOS alert stays until a button is tapped.
   barrierDismissible: false,
   builder: (dialogContext) => AppleAlert(
@@ -292,7 +295,7 @@ class AppleAlertField extends StatelessWidget {
       keyboardType: keyboardType,
       autofillHints: autofillHints,
       onChanged: onChanged,
-      style: TextStyle(fontSize: 14, color: colors.textPrimary),
+      style: TextStyle(fontSize: 15, color: colors.textPrimary),
       decoration: InputDecoration(
         isDense: true,
         hintText: placeholder,
@@ -340,6 +343,7 @@ Future<T?> showAppleActionSheet<T>(
   String cancelLabel = 'Cancel',
 }) => showCupertinoModalPopup<T>(
   context: context,
+  anchorPoint: duoTrailingHalf,
   builder: (sheetContext) => CupertinoTheme(
     data: CupertinoThemeData(
       brightness: Theme.of(context).brightness,
@@ -371,7 +375,8 @@ enum ToastKind { info, success, offline, error }
 
 /// A short floating capsule message. Error toasts say what failed in plain
 /// words; never pass raw exception text (log it with debugPrint instead).
-ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showToast(
+/// From a sheet or dialog it shows above it, and returns null.
+ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showToast(
   BuildContext context,
   String message, {
   ToastKind kind = ToastKind.info,
@@ -380,7 +385,6 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showToast(
   VoidCallback? onAction,
   Duration? duration,
 }) {
-  final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
   // The capsule is dark in light mode and light in dark mode.
   final onDark = Theme.of(context).brightness == Brightness.light;
   final (defaultIcon, iconColor) = switch (kind) {
@@ -399,33 +403,105 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showToast(
     ToastKind.info => (null, Colors.transparent),
   };
   final shownIcon = icon ?? defaultIcon;
-  return messenger.showSnackBar(
-    SnackBar(
-      // A toast with a button (Undo) gets longer, and with VoiceOver on it
-      // stays until it's used or dismissed: reaching it takes time.
-      duration:
-          duration ??
-          Duration(
-            seconds: actionLabel != null
-                ? 8
-                : kind == ToastKind.error
-                ? 5
-                : 3,
-          ),
-      persist:
-          actionLabel != null && MediaQuery.accessibleNavigationOf(context),
-      content: Row(
-        children: [
-          if (shownIcon != null) ...[
-            Icon(shownIcon, size: 19, color: iconColor),
-            const SizedBox(width: 10),
-          ],
-          Expanded(child: Text(message)),
+  final snackBar = SnackBar(
+    // A toast with a button (Undo) gets longer, and with VoiceOver on it
+    // stays until it's used or dismissed: reaching it takes time.
+    duration:
+        duration ??
+        Duration(
+          seconds: actionLabel != null
+              ? 8
+              : kind == ToastKind.error
+              ? 5
+              : 3,
+        ),
+    persist: actionLabel != null && MediaQuery.accessibleNavigationOf(context),
+    content: Row(
+      children: [
+        if (shownIcon != null) ...[
+          Icon(shownIcon, size: 19, color: iconColor),
+          const SizedBox(width: 10),
         ],
+        Expanded(child: Text(message)),
+      ],
+    ),
+    action: actionLabel == null
+        ? null
+        : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
+  );
+  // The page's Scaffold draws its toasts under a sheet or dialog.
+  if (ModalRoute.of(context) is PopupRoute) {
+    _OverlayToast.show(context, snackBar);
+    return null;
+  }
+  return (ScaffoldMessenger.of(
+    context,
+  )..hideCurrentSnackBar()).showSnackBar(snackBar);
+}
+
+/// A toast in the root overlay, above every route; one at a time.
+class _OverlayToast extends StatefulWidget {
+  const _OverlayToast({required this.snackBar, required this.onDone});
+
+  final SnackBar snackBar;
+  final VoidCallback onDone;
+
+  static OverlayEntry? _current;
+
+  static void show(BuildContext context, SnackBar snackBar) {
+    _current?.remove();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _OverlayToast(
+        snackBar: snackBar,
+        onDone: () {
+          entry.remove();
+          if (_current == entry) _current = null;
+        },
       ),
-      action: actionLabel == null
-          ? null
-          : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
+    );
+    _current = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
+
+  @override
+  State<_OverlayToast> createState() => _OverlayToastState();
+}
+
+class _OverlayToastState extends State<_OverlayToast>
+    with SingleTickerProviderStateMixin {
+  late final _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  )..forward();
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(widget.snackBar.duration, () async {
+      await _animation.reverse();
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomCenter,
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      // Its own messenger, so the toast's Undo or swipe can't close one
+      // on the page.
+      child: ScaffoldMessenger(
+        child: widget.snackBar.withAnimation(_animation),
+      ),
     ),
   );
 }
@@ -471,6 +547,7 @@ Future<T?> showAppleSheet<T>(
   bool isDismissible = true,
 }) => showModalBottomSheet<T>(
   context: context,
+  anchorPoint: duoTrailingHalf,
   // Above the tab bar and the Vivordo AI bubble, like an iOS sheet.
   useRootNavigator: true,
   isScrollControlled: true,
@@ -479,7 +556,7 @@ Future<T?> showAppleSheet<T>(
   enableDrag: isDismissible,
   backgroundColor: raisedColors(context).page,
   shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+    borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
   ),
   builder: (sheetContext) => RaisedSheetTheme(
     child: Padding(
@@ -1132,7 +1209,7 @@ Future<void> showInfoSheet(
                 height: 48,
                 decoration: BoxDecoration(
                   color: tint.withValues(alpha: .14),
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(icon, color: tint, size: 26),
               ),
@@ -1153,7 +1230,7 @@ Future<void> showInfoSheet(
                 summary,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   height: 1.4,
                   color: colors.textSecondary,
                 ),
@@ -1299,6 +1376,16 @@ class AppSegmented<T extends Object> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A date as a form row's value, the same in every sheet: "Today",
+/// "Mon, Nov 2", or with the year when it isn't this one.
+String formDateLabel(DateTime date) {
+  final now = DateTime.now();
+  if (DateUtils.isSameDay(date, now)) return 'Today';
+  return DateFormat(
+    date.year == now.year ? 'EEE, MMM d' : 'MMM d, y',
+  ).format(date);
 }
 
 /// A round completion check (replaces Material's square checkbox).

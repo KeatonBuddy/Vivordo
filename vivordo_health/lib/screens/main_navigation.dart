@@ -1,6 +1,10 @@
 import 'dart:async';
 import '../widgets/app_tour.dart';
+import '../widgets/chat_reveal.dart';
 import '../widgets/contextual_insight_bar.dart';
+import '../widgets/desk_mode.dart';
+import '../widgets/duo_layout.dart';
+import '../widgets/floating_chat.dart';
 import '../widgets/launch_splash.dart';
 import '../widgets/vivordo_robot.dart';
 import 'dart:math' as math;
@@ -8,6 +12,7 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'home_screen.dart';
@@ -24,10 +29,12 @@ import 'my_day_screen.dart';
 import 'month_calendar_screen.dart';
 import 'steps_detail_screen.dart';
 import 'circle_screen.dart';
+import 'invites_screen.dart';
 import '../src/services/achievement_service.dart';
 import '../src/services/analytics_service.dart';
 import '../src/services/circle_profile_service.dart';
 import '../src/services/day_record_service.dart';
+import '../src/services/event_invite_service.dart';
 import '../src/services/vo2_max_service.dart';
 import '../src/services/reduce_transparency.dart';
 import '../src/services/health_service.dart';
@@ -74,6 +81,7 @@ class MainNavigationScreen extends StatefulWidget {
     '/steps': (_) => const StepsDetailScreen(),
     '/circle': (_) => const CircleScreen(),
     '/circle/challenges': (_) => const CircleScreen(initialTab: 1),
+    '/invites': (_) => const InvitesScreen(),
   };
 
   @override
@@ -104,6 +112,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   // Asked from a screen's insight bar, the chat rises as a sheet over that
   // screen; the robot button (or expanding the sheet) shows the full thread.
   final _chatSheet = ValueNotifier<bool>(false);
+  // The chat header's robot, which flies there from the button as it opens.
+  final _chatRobotKey = GlobalKey();
+  final _chatScreenKey = GlobalKey();
+  // Where the robot-button chat is heading (0 shut, 1 open).
+  double _chatTarget = 0;
+  final _chatRobotHidden = ValueNotifier<bool>(false);
   Offset _chatRevealOrigin = Offset.zero;
   bool _chatOpen = false;
   bool _detailRouteOpen = false;
@@ -214,11 +228,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     );
     _tabPages = List.generate(5, _buildCachedTabPage);
     _persistentChatScreen = AssistantScreen(
+      // Keeps the chat's state when its wrapper changes (sheet or circle).
+      key: _chatScreenKey,
       onClose: _closeChat,
       contextPrompt: _contextPrompt,
       onOpenScreen: _openFromAssistant,
       sheet: _chatSheet,
       onExpand: () => setState(() => _chatSheet.value = false),
+      robotKey: _chatRobotKey,
+      robotHidden: _chatRobotHidden,
     );
     _insights.onAsk = _askAbout;
     // A detail screen's one-tap fix: back to the tabs, then there.
@@ -248,6 +266,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _refreshTodayFromHealth();
     // Yesterday too, in case the app was last opened before it ended.
     unawaited(DayRecordService.syncOnOpen());
+    unawaited(EventInviteService.syncCopies());
     // Warms Circle's data so the tab opens filled; launch doesn't wait.
     unawaited(CircleProfileService.preload());
     _achievementMonitor = AchievementMonitor.start();
@@ -293,7 +312,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   /// Starts [screen]'s tour if it has one, hasn't been seen, and nothing
   /// else needs the screen right now.
   void _maybeStartTour(String screen) {
-    if (_tourScreen != null ||
+    if (DuoPose.of(context) != DuoPose.none ||
+        _tourScreen != null ||
         _chatOpen ||
         _detailRouteOpen ||
         FitnessWorkoutTimerState.isRunning.value ||
@@ -497,6 +517,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       _refreshTodayFromHealth();
       _achievementMonitor?.scheduleNow();
       unawaited(DayRecordService.syncOnOpen());
+      unawaited(EventInviteService.syncCopies());
     }
   }
 
@@ -523,6 +544,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _insights.dispose();
     _contextPrompt.dispose();
     _chatSheet.dispose();
+    _chatRobotHidden.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -666,7 +688,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     final previousIndex = _selectedIndex;
     _logScreenView(index);
     _tabActivity[previousIndex].value = false;
-    _tabActivity[index].value = !_chatOpen && !_tabHasDetail(index);
+    _tabActivity[index].value = !_chatCoversTab && !_tabHasDetail(index);
     setState(() {
       _loadedTabs.add(index);
       _selectedIndex = index;
@@ -702,6 +724,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           );
           delay += _preloadGap;
         }
+        // On an iPhone Duo the chat is mounted ahead of its first open as
+        // well, once the tabs are: mounted during the morph out of the
+        // robot, it made that first open jump straight to the window. It
+        // sits shut and unseen, exactly as it does after being closed.
+        _tabPreloadTimers.add(
+          Timer(delay, () {
+            if (!mounted ||
+                _pandaHasBeenOpened ||
+                DuoPose.of(context) == DuoPose.none) {
+              return;
+            }
+            setState(() => _pandaHasBeenOpened = true);
+          }),
+        );
       }),
     );
   }
@@ -714,6 +750,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _openChat(sheet: true);
   }
 
+  /// On an unfolded iPhone Duo the chat floats above the screen, which
+  /// stays in use behind it.
+  bool get _chatFloats => DuoPose.of(context).twoPane;
+  bool get _chatCoversTab => _chatOpen && !_chatFloats;
+
   void _openChat({BuildContext? from, bool sheet = false}) {
     if (_chatOpen) return;
     final bubbleBox = from?.findRenderObject() as RenderBox?;
@@ -723,7 +764,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             MediaQuery.sizeOf(context).height - 150,
           )
         : bubbleBox.localToGlobal(bubbleBox.size.center(Offset.zero));
-    _tabActivity[_selectedIndex].value = false;
+    if (!_chatFloats) _tabActivity[_selectedIndex].value = false;
     setState(() {
       _chatRevealOrigin = origin;
       _chatSheet.value = sheet;
@@ -731,7 +772,66 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       _chatOpen = true;
     });
     _logScreenView(5);
-    _chatRevealController.forward(from: 0);
+    if (sheet) {
+      _chatRevealController.forward(from: 0);
+    } else {
+      unawaited(_settleChat(1));
+    }
+  }
+
+  static final _floatingChatSpring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 60,
+    ratio: 1,
+  );
+
+  /// Springs the robot-button chat open (1) or shut (0), carrying on from a
+  /// drag's [velocity] (progress per second). Reduce Motion fades instead.
+  Future<void> _settleChat(double target, [double velocity = 0]) {
+    _chatTarget = target;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return _chatRevealController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.linear,
+      );
+    }
+    return _chatRevealController.animateWith(
+      SpringSimulation(
+        // The floating box opens more slowly, so its morph out of the
+        // robot can be followed. Closing it, and the full-screen reveal
+        // both ways, keep the quicker spring.
+        _chatFloats && target == 1 ? _floatingChatSpring : chatRevealSpring,
+        _chatRevealController.value,
+        target,
+        velocity,
+      ),
+    );
+  }
+
+  /// How much of the screen the chat covers (0 to 1), for the tab bar and
+  /// AI button: the robot-button chat's circle as it grows or shrinks, or
+  /// all of it while the sheet is up.
+  double _chatCover() {
+    if (!_chatOpen) return 0;
+    if (_chatSheet.value) return 1;
+    return _chatRevealController.value.clamp(0.0, 1.0);
+  }
+
+  void _dragChat(double dy) {
+    _chatTarget = -1; // following the finger
+    _chatRevealController.value =
+        _chatRevealController.value - dy / CircleChatReveal.dragDistance;
+  }
+
+  /// Let go of a header drag: a flick or a long pull closes, else it opens.
+  void _releaseChat(double dyPerSecond) {
+    final velocity = -dyPerSecond / CircleChatReveal.dragDistance;
+    if (dyPerSecond > 450 || _chatRevealController.value < .7) {
+      unawaited(_closeChat(velocity));
+    } else {
+      unawaited(_settleChat(1, velocity));
+    }
   }
 
   /// A source chip or chart in Vivordo AI: close the chat and show where
@@ -760,9 +860,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     });
   }
 
-  Future<void> _closeChat() async {
+  Future<void> _closeChat([double velocity = 0]) async {
     if (!_chatOpen) return;
-    await _chatRevealController.reverse();
+    if (_chatSheet.value) {
+      await _chatRevealController.reverse();
+    } else {
+      await _settleChat(0, velocity);
+      if (_chatTarget != 0) return; // reopened meanwhile
+      _chatRevealController.value = 0;
+    }
     if (mounted) {
       setState(() => _chatOpen = false);
       _tabActivity[_selectedIndex].value = !_detailRouteOpen;
@@ -773,7 +879,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final detailOpen = _tabHasDetail(_selectedIndex);
-      _tabActivity[_selectedIndex].value = !detailOpen && !_chatOpen;
+      _tabActivity[_selectedIndex].value = !detailOpen && !_chatCoversTab;
       _insights.select(
         _tabObservers[_selectedIndex].topRoute,
         _screenNames[_selectedIndex],
@@ -801,10 +907,58 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     // The assistant would otherwise sit on top of text fields' send buttons.
     // During the tour the robot has left its button; it is back for the
     // final step, which points at it.
-    final hideAssistant =
-        _chatOpen || keyboardOpen || (_tourScreen != null && !_tourShowsChat);
+    final hideForScreen =
+        keyboardOpen || (_tourScreen != null && !_tourShowsChat);
+    final hideAssistant = _chatOpen || hideForScreen;
     // iOS hides the tab bar behind the keyboard.
     final showNavBar = !keyboardOpen;
+    // On iPhone Duo the tab bar is a strip on the trailing edge, as iOS 27.1
+    // places its own, and the tabs keep clear of it instead of the bottom.
+    DuoUnfold.track(DuoPose.of(context));
+    final rail = DuoPose.of(context).trailingTabBar;
+    // Unfolded, Vivordo AI is a box above both panes, not a full screen.
+    final floating = DuoPose.of(context).twoPane;
+    // The closed Duo's status items share that trailing strip and already
+    // sit in the safe area, so the tabs keep clear of whichever is wider,
+    // not both.
+    final railClearance = math.max(
+      _navBarClearance,
+      MediaQuery.paddingOf(context).right,
+    );
+    // The Vivordo AI button. On a Duo it stands in the rail under the tabs,
+    // without the insight pull-out.
+    final assistantLayer = IgnorePointer(
+      key: _chatLayerKey,
+      ignoring: hideAssistant,
+      child: AnimatedOpacity(
+        opacity: hideForScreen ? 0 : 1,
+        duration: const Duration(milliseconds: 140),
+        child: AnimatedBuilder(
+          animation: _chatRevealController,
+          // Back as the circle shrinks into it, not after.
+          builder: (context, layer) => Opacity(
+            opacity: 1 - (_chatCover() * 5).clamp(0.0, 1.0),
+            child: layer,
+          ),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([
+              _insights,
+              FitnessWorkoutTimerState.isRunning,
+            ]),
+            builder: (context, _) => ContextualInsightBar(
+              insight: rail ? null : _insights.current,
+              suppressed:
+                  hideAssistant || FitnessWorkoutTimerState.isRunning.value,
+              button: (context, waves, cheers) =>
+                  _buildChatButton(waves, cheers),
+              onButtonTap: (from) => _openChat(from: from),
+              lift: _insightLift,
+              onAsk: (_) => _askAbout(_insights.current),
+            ),
+          ),
+        ),
+      ),
+    );
     final theme = Theme.of(context);
     // Screens pushed in a tab end above the floating tab bar; the tab pages
     // themselves already leave room for it.
@@ -814,7 +968,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           for (final platform in TargetPlatform.values)
             platform: _AboveTabBarTransitions(
               base: theme.pageTransitionsTheme,
-              bottom: showNavBar ? _navBarClearance : 0,
+              bottom: showNavBar && !rail ? _navBarClearance : 0,
               background: theme.scaffoldBackgroundColor,
             ),
         },
@@ -872,58 +1026,126 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         body: Stack(
           children: [
             Positioned.fill(
-              child: RepaintBoundary(
-                child: ScreenInsightScope(controller: _insights, child: tabs),
-              ),
-            ),
-            if (showNavBar)
-              ValueListenableBuilder<double>(
-                valueListenable: _insightLift,
-                builder: (context, lift, bar) => Positioned(
-                  bottom: _navBarInset,
-                  left: _navBarInset,
-                  // Leaves room for the AI button beside it, and takes that
-                  // room back while the button is raised or hidden.
-                  right: hideAssistant
-                      ? _navBarInset
-                      : _navBarInset +
-                            (1 - lift) * (ContextualInsightBar.buttonSize + 8),
-                  child: bar!,
-                ),
-                child: _buildFloatingNavBar(),
-              ),
-            Positioned(
-              key: const ValueKey('ai-chat-bubble-layer'),
-              right: _navBarInset,
-              left: _navBarInset,
-              bottom: _navBarInset,
-              child: IgnorePointer(
-                key: _chatLayerKey,
-                ignoring: hideAssistant,
-                child: AnimatedOpacity(
-                  opacity: hideAssistant ? 0 : 1,
-                  duration: const Duration(milliseconds: 140),
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge([
-                      _insights,
-                      FitnessWorkoutTimerState.isRunning,
-                    ]),
-                    builder: (context, _) => ContextualInsightBar(
-                      insight: _insights.current,
-                      suppressed:
-                          hideAssistant ||
-                          FitnessWorkoutTimerState.isRunning.value,
-                      button: (context, waves, cheers) =>
-                          _buildChatButton(waves, cheers),
-                      onButtonTap: (from) => _openChat(from: from),
-                      lift: _insightLift,
-                      onAsk: (_) => _askAbout(_insights.current),
+              child: AnimatedBuilder(
+                animation: _chatRevealController,
+                // Behind the robot-button chat, the screen sinks back a little.
+                builder: (context, child) {
+                  final p =
+                      _chatOpen &&
+                          !floating &&
+                          !_chatSheet.value &&
+                          !MediaQuery.disableAnimationsOf(context)
+                      ? _chatRevealController.value.clamp(0.0, 1.0)
+                      : 0.0;
+                  if (p == 0) return child!;
+                  return ColorFiltered(
+                    colorFilter: ColorFilter.mode(
+                      Colors.black.withValues(alpha: .25 * p),
+                      BlendMode.srcATop,
+                    ),
+                    child: Transform.translate(
+                      offset: Offset(0, 8 * p),
+                      child: Transform.scale(
+                        scale: 1 - .05 * p,
+                        alignment: Alignment.topCenter,
+                        child: child,
+                      ),
+                    ),
+                  );
+                },
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeRight: rail,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: rail ? railClearance : 0),
+                    child: RepaintBoundary(
+                      child: ScreenInsightScope(
+                        controller: _insights,
+                        child: tabs,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (_pandaHasBeenOpened && _chatOpen && _chatSheet.value)
+            if (rail)
+              Positioned(
+                key: const ValueKey('ai-chat-bubble-layer'),
+                top: 0,
+                bottom: 0,
+                right: _navBarInset,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showNavBar) _buildFloatingNavBar(vertical: true),
+                      const SizedBox(height: 12),
+                      SizedBox.square(
+                        dimension: ContextualInsightBar.buttonSize,
+                        child: assistantLayer,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            // A scroll-edge fade: the bar is glass, and text passing right
+            // behind and beside it read as clutter. The Duo's rail sits
+            // beside the content, so it needs none.
+            if (showNavBar && !rail)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _navBarClearance + 26,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          context.vivordoColors.page.withValues(alpha: 0),
+                          context.vivordoColors.page.withValues(alpha: .9),
+                        ],
+                        stops: const [0, .6],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (showNavBar && !rail)
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  _insightLift,
+                  _chatRevealController,
+                ]),
+                builder: (context, bar) => Positioned(
+                  bottom: _navBarInset,
+                  left: _navBarInset,
+                  // Leaves room for the AI button beside it, and takes that
+                  // room back while the button is raised or hidden; with the
+                  // chat it moves in step, so the robot has room as it lands.
+                  right:
+                      _navBarInset +
+                      (1 - (hideForScreen ? 1 : _chatCover())) *
+                          (1 - _insightLift.value) *
+                          (ContextualInsightBar.buttonSize + 8),
+                  child: bar!,
+                ),
+                child: _buildFloatingNavBar(),
+              ),
+            if (!rail)
+              Positioned(
+                key: const ValueKey('ai-chat-bubble-layer'),
+                right: _navBarInset,
+                left: _navBarInset,
+                bottom: _navBarInset,
+                child: assistantLayer,
+              ),
+            if (_pandaHasBeenOpened &&
+                _chatOpen &&
+                _chatSheet.value &&
+                !floating)
               Positioned.fill(
                 child: GestureDetector(
                   onTap: _closeChat,
@@ -933,7 +1155,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   ),
                 ),
               ),
-            if (_pandaHasBeenOpened)
+            if (_pandaHasBeenOpened && floating)
+              FloatingChat(
+                reveal: _chatRevealController,
+                open: _chatOpen,
+                rail: railClearance,
+                origin: _chatRevealOrigin,
+                child: _persistentChatScreen,
+              )
+            else if (_pandaHasBeenOpened)
               AnimatedPositioned(
                 key: const ValueKey('persistent-ai-chat-layer'),
                 duration: const Duration(milliseconds: 320),
@@ -959,15 +1189,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                           0,
                           _chatSheet.value ? 1 - _chatRevealAnimation.value : 0,
                         ),
-                        child: ClipPath(
-                          clipper: _chatSheet.value
-                              ? const _SheetClipper()
-                              : _CircularRevealClipper(
-                                  origin: _chatRevealOrigin,
-                                  progress: _chatRevealAnimation.value,
-                                ),
-                          child: child,
-                        ),
+                        child: _chatSheet.value
+                            ? ClipPath(
+                                clipper: const _SheetClipper(),
+                                child: child,
+                              )
+                            : CircleChatReveal(
+                                progress: _chatRevealController,
+                                origin: _chatRevealOrigin,
+                                robotKey: _chatRobotKey,
+                                robotHidden: _chatRobotHidden,
+                                onDrag: _dragChat,
+                                onDragEnd: _releaseChat,
+                                child: child!,
+                              ),
                       ),
                     ),
                   ),
@@ -988,6 +1223,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   home: _chatLayerKey,
                 ),
               ),
+            // Propped like a tent, the app is a glance screen, not tabs.
+            if (DuoPose.tentOf(context))
+              const Positioned.fill(child: DeskMode()),
             if (_startupSplashMounted)
               Positioned.fill(
                 child: const AbsorbPointer(
@@ -1085,7 +1323,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     return _cachedGlassSettings!;
   }
 
-  Widget _buildFloatingNavBar() {
+  /// The floating tab bar; [vertical] stands it on its end for the Duo's
+  /// trailing-edge strip, the same capsule with the tabs stacked.
+  Widget _buildFloatingNavBar({bool vertical = false}) {
     final colors = context.vivordoColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -1118,7 +1358,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           child: Material(
             color: Colors.transparent,
             child: Container(
-              height: _navBarHeight,
+              height: vertical
+                  ? (_navBarHeight - 8) * items.length + 8
+                  : _navBarHeight,
+              width: vertical ? _navBarHeight : null,
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(_navBarHeight / 2),
@@ -1135,13 +1378,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                         ? Duration.zero
                         : const Duration(milliseconds: 260),
                     curve: Curves.easeOutCubic,
-                    alignment: Alignment(
-                      -1 + 2 * _selectedIndex / (items.length - 1),
-                      0,
-                    ),
+                    alignment: vertical
+                        ? Alignment(
+                            0,
+                            -1 + 2 * _selectedIndex / (items.length - 1),
+                          )
+                        : Alignment(
+                            -1 + 2 * _selectedIndex / (items.length - 1),
+                            0,
+                          ),
                     child: FractionallySizedBox(
-                      widthFactor: 1 / items.length,
-                      heightFactor: 1,
+                      widthFactor: vertical ? 1 : 1 / items.length,
+                      heightFactor: vertical ? 1 / items.length : 1,
                       child: DecoratedBox(
                         decoration: ShapeDecoration(
                           shape: const StadiumBorder(),
@@ -1150,7 +1398,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                       ),
                     ),
                   ),
-                  Row(
+                  Flex(
+                    direction: vertical ? Axis.vertical : Axis.horizontal,
+                    // Stood on end, the column is only as wide as its widest
+                    // label unless stretched, and sat left of the lens.
+                    crossAxisAlignment: vertical
+                        ? CrossAxisAlignment.stretch
+                        : CrossAxisAlignment.center,
                     children: [
                       for (final (index, (icon, label)) in items.indexed)
                         Expanded(child: _navItem(icon, label, index)),
@@ -1348,31 +1602,11 @@ class _SheetClipper extends CustomClipper<Path> {
     ..addRRect(
       RRect.fromRectAndCorners(
         Offset.zero & size,
-        topLeft: const Radius.circular(28),
-        topRight: const Radius.circular(28),
+        topLeft: const Radius.circular(20),
+        topRight: const Radius.circular(20),
       ),
     );
 
   @override
   bool shouldReclip(_SheetClipper oldClipper) => false;
-}
-
-class _CircularRevealClipper extends CustomClipper<Path> {
-  const _CircularRevealClipper({required this.origin, required this.progress});
-
-  final Offset origin;
-  final double progress;
-
-  @override
-  Path getClip(Size size) {
-    final horizontal = math.max(origin.dx, size.width - origin.dx);
-    final vertical = math.max(origin.dy, size.height - origin.dy);
-    final radius = math.sqrt(horizontal * horizontal + vertical * vertical);
-    return Path()
-      ..addOval(Rect.fromCircle(center: origin, radius: radius * progress));
-  }
-
-  @override
-  bool shouldReclip(covariant _CircularRevealClipper oldClipper) =>
-      oldClipper.origin != origin || oldClipper.progress != progress;
 }

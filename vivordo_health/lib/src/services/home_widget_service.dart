@@ -15,8 +15,10 @@ import 'package:vivordo_health/src/services/metrics_service.dart';
 import 'package:vivordo_health/src/services/workout_service.dart';
 import 'package:vivordo_health/src/utils/day_effort.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
+import 'package:vivordo_health/src/utils/desk_glance.dart';
 import 'package:vivordo_health/src/utils/mood_widget_values.dart';
 import 'package:vivordo_health/src/utils/training_load_view.dart';
+import 'package:vivordo_health/src/utils/units.dart';
 import 'package:vivordo_health/src/utils/watch_action.dart';
 
 class HomeWidgetService {
@@ -79,6 +81,11 @@ class HomeWidgetService {
             if (_capacityScope != scope) return;
             Map<String, dynamic>? day(String key) =>
                 snapshot.docs.where((d) => d.id == key).firstOrNull?.data();
+            final capacity = day(today)?['capacity'];
+            DeskGlance.capacity.value =
+                capacity is Map && capacity['score'] is num
+                ? (capacity['score'] as num).round()
+                : null;
             try {
               await _channel.invokeMethod<void>('updateSnapshot', {
                 ...capacityWidgetValues(day(today), day(yesterday)),
@@ -92,6 +99,27 @@ class HomeWidgetService {
           onError: (Object error) =>
               debugPrint('Widget Capacity unavailable: $error'),
         );
+  }
+
+  static Map<String, String>? _watchUnits;
+
+  /// Settings → Units for the Apple Watch's workouts. Lift weight is saved
+  /// in lb and distance in km whatever the choice; the watch converts them
+  /// for show and entry.
+  static void publishUnits(Units units) {
+    if (!Platform.isIOS) return;
+    final values = {
+      'watchLiftUnit': units.liftWeight.name,
+      'watchDistanceUnit': units.distance.name,
+    };
+    if (mapEquals(values, _watchUnits)) return;
+    _watchUnits = values;
+    _channel.invokeMethod<void>('updateSnapshot', values).catchError((
+      Object error,
+    ) {
+      _watchUnits = null;
+      debugPrint('Watch units update failed: $error');
+    });
   }
 
   static final List<StreamSubscription<Object?>> _watchWorkoutSubscriptions =
@@ -198,6 +226,7 @@ class HomeWidgetService {
     List<({DateTime at, double left})> path,
   ) async {
     if (!Platform.isIOS) return;
+    DeskGlance.capacityLeft.value = live.left.round();
     final times = [for (final p in path) p.at.millisecondsSinceEpoch];
     final values = [for (final p in path) p.left.round()];
     final day = DateFormat('yyyy-MM-dd').format(path.first.at);
@@ -550,6 +579,7 @@ class HomeWidgetService {
     List<String> stressDrivers = const [],
   }) async {
     if (!Platform.isIOS) return;
+    DeskGlance.stress.value = stressScore;
     _watchWidgetPriorities();
     _watchCapacity();
     _watchWorkoutTemplates();
@@ -690,6 +720,15 @@ class HomeWidgetService {
       if (seen.add(signature)) compactEvents.add(event);
     }
 
+    DeskGlance.events.value = [
+      for (final e in compactEvents)
+        if (e['isAllDay'] != true)
+          (
+            title: e['title'] as String,
+            start: DateTime.fromMillisecondsSinceEpoch(e['startAt'] as int),
+            end: DateTime.fromMillisecondsSinceEpoch(e['endAt'] as int),
+          ),
+    ];
     final signature = compactEvents
         .map(
           (event) =>
