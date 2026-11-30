@@ -31,10 +31,54 @@
               "client_type": 3
             },
             {
-              "client_id": "226030806435-d4nqtstrlhtm1cltipnat2bpo5eqn0mj.apps.googleusercontent.com",
+              "client_id": "226030806435-7a9a6m45j21jaefhduqf4ikqc1m81olu.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
-                "bundle_id": "com.example.vivordoHealth"
+                "bundle_id": "com.vivordo.health"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:226030806435:android:a4811a2a323b5602a36616",
+        "android_client_info": {
+          "package_name": "com.vivordo.health"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "226030806435-duvofhadbqkrg0afkc5e8ec3l7t8t56j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.vivordo.health",
+            "certificate_hash": "f4d0b05e10349784478d85ac6ddc9f0d26d1cf6c"
+          }
+        },
+        {
+          "client_id": "226030806435-51d18dlptiokmfejr5irqmjefq8han4g.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAzmw4Bs7i5w9vO3PF4YARWo7Mx3-zcw1Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "226030806435-51d18dlptiokmfejr5irqmjefq8han4g.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "226030806435-7a9a6m45j21jaefhduqf4ikqc1m81olu.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.vivordo.health"
               }
             }
           ]

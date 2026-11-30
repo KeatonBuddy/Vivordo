@@ -58,7 +58,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyAzmw4Bs7i5w9vO3PF4YARWo7Mx3-zcw1Q',
-    appId: '1:226030806435:android:5ea4e7a9ff8cc3a6a36616',
+    appId: '1:226030806435:android:a4811a2a323b5602a36616',
     messagingSenderId: '226030806435',
     projectId: 'vivordo-health',
     storageBucket: 'vivordo-health.firebasestorage.app',
