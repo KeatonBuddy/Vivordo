@@ -373,6 +373,20 @@ morning (even when Capacity itself can't be) and saved as
 - Thresholds are estimates from sports-science norms (acute:chronic
   workload around 1.3–1.5) until there's real data.
 
+**Resting HR as a bad reading.** A resting HR more than 12 bpm from its
+90-day normal is left out (a partial day, a daytime value), unless it's
+above the normal while HRV is at most 80% of its normal: then the body
+really is off and it counts (2026-11-30).
+
+**Body under strain** (`capacity.bodyStrain`, 2026-11-30): HRV at most 70%
+of its 90-day normal and resting HR at least 8 bpm over its normal on the
+same night caps Capacity at 30, so a good night's sleep can't hide it
+(a real night with HRV 34 against 92 and resting HR 83 against 49 scored
+49 before). My Day's morning headline says "Your body's under strain. Go
+easy today." The app says what was measured, never why: no illness or
+medical wording. The formula version stays 2, since the cap only lowers
+rare days.
+
 Without a check-in the weights are exactly 45 / 35 / 20. With one, they
 work out to about 39 / 30 / 17 / 13. Each sub-score is clamped to 0–100.
 

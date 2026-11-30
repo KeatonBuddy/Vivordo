@@ -35,6 +35,12 @@ void main() {
     );
   });
 
+  test('body strain is read from the server record', () {
+    final strained = day(30)..['capacity']['bodyStrain'] = true;
+    expect(serverCapacityFor({today: strained}, today)!.bodyStrain, isTrue);
+    expect(serverCapacityFor({today: day(30)}, today)!.bodyStrain, isFalse);
+  });
+
   test('compares with the median of earlier days on the same version', () {
     expect(
       serverCapacityFor({...week(80), today: day(82)}, today)!.note,

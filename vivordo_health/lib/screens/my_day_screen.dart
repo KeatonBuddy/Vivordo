@@ -1832,12 +1832,17 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
             // §4): say why, unless the body has already bounced back.
             final bigDay = server?.bigDay;
             final recovering = bigDay != null && !bigDay.halved;
+            // HRV and resting HR both far off their normal (docs/scores.md
+            // §4): says what was measured, never why.
+            final strained = server?.bodyStrain == true;
             final live = shown ? plan.live : null;
             // Demand against what's left (docs/scores.md §2).
             final headline = evening
                 ? tomorrowHeavy
                       ? 'Tomorrow looks heavy'
                       : 'Today’s plan is done'
+                : strained
+                ? 'Your body’s under strain. Go easy today.'
                 : recovering
                 ? bigDayHeadline(bigDay, today)
                 : capacityScore == null || !shown

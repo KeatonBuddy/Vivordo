@@ -30,8 +30,15 @@ const NEUTRAL_BODY = 70; // a normal night
 const HISTORY_DAYS = 90;
 const MIN_BASELINE = 7; // HRV / resting HR readings needed for a normal
 // A resting HR this far from the person's normal is treated as a bad reading
-// (a partial day, a daytime value) and left out.
+// (a partial day, a daytime value) and left out, unless HRV is down with it
+// (HRV_LOW): then the body really is off.
 const RESTING_HR_LIMIT = 12;
+const HRV_LOW = 0.8;
+// Body under strain: HRV at most 70% of its normal and resting HR at least
+// 8 bpm over its normal on the same night. Capacity is capped, so a good
+// night's sleep can't hide it (2026-11-30: HRV 34 against 92 and resting HR
+// 83 against 49 still scored 49).
+const STRAIN = {hrv: 0.7, restingHr: 8, cap: 30};
 const DAY_MS = 86400000;
 
 const median = (values) => {
@@ -197,9 +204,16 @@ function computeCapacity({today, history}) {
   if (finite(today.hrv) && hrvNormal) {
     bodyParts.push(clamp(70 + 100 * (today.hrv / hrvNormal - 1)));
   }
+  const hrvRatio = finite(today.hrv) && hrvNormal ?
+    today.hrv / hrvNormal : null;
   const restingHrIgnored = finite(today.restingHr) &&
     restingHrNormal !== null &&
-    Math.abs(today.restingHr - restingHrNormal) > RESTING_HR_LIMIT;
+    Math.abs(today.restingHr - restingHrNormal) > RESTING_HR_LIMIT &&
+    !(today.restingHr > restingHrNormal && hrvRatio !== null &&
+      hrvRatio <= HRV_LOW);
+  const bodyStrain = hrvRatio !== null && hrvRatio <= STRAIN.hrv &&
+    finite(today.restingHr) && restingHrNormal !== null &&
+    today.restingHr - restingHrNormal >= STRAIN.restingHr;
   if (finite(today.restingHr) && restingHrNormal && !restingHrIgnored) {
     bodyParts.push(clamp(70 - 6 * (today.restingHr - restingHrNormal)));
   }
@@ -243,7 +257,8 @@ function computeCapacity({today, history}) {
     total += WEIGHTS[name] * value;
     weight += WEIGHTS[name];
   }
-  const score = Math.round(total / weight);
+  let score = Math.round(total / weight);
+  if (bodyStrain) score = Math.min(score, STRAIN.cap);
   const round1 = (value) => value === null ? null : Math.round(value * 10) / 10;
   return {
     score,
@@ -269,6 +284,7 @@ function computeCapacity({today, history}) {
       today.restingHrKind ?? "resting" : null,
     restingHrNormal,
     restingHrIgnored,
+    bodyStrain,
     // The morning check-in's "how do you feel" (0–100), for the weekly
     // review's mood; null without a check-in.
     checkInFeel: finite(today.checkInFeel) ? today.checkInFeel : null,

@@ -138,6 +138,30 @@ test("an implausible resting HR is left out, never a 0 from one bad reading", ()
   assert.equal(elevated.parts.body, 28);
 });
 
+test("body under strain: resting HR kept when HRV agrees, Capacity capped", () => {
+  // Nov 29 on a real account (WHOOP recovery 1%): 6.6 h of 7.3 h need, HRV 34
+  // against 92, resting HR 83 against 49, a big day 2 days before. It
+  // scored 49, with the resting HR thrown out as a bad reading.
+  const normal = history({sleepHours: 7.3, hrv: 92, restingHr: 49});
+  const today = {sleepHours: 6.6, hrv: 33.6, restingHr: 83, bigDay: {day: "2026-11-27", ratio: 5.5, penalty: 45}};
+  const strained = computeCapacity({history: normal, today});
+  assert.equal(strained.restingHrIgnored, false);
+  assert.equal(strained.bodyStrain, true);
+  assert.equal(strained.score, 30);
+  assert.equal(strained.label, "low");
+  // Resting HR far up with HRV normal is still a bad reading, and no strain.
+  const glitch = computeCapacity({history: normal, today: {...today, hrv: 90}});
+  assert.equal(glitch.restingHrIgnored, true);
+  assert.equal(glitch.bodyStrain, false);
+  // One of the two off isn't strain: HRV down 25%, or resting HR up 5.
+  assert.equal(computeCapacity({history: normal, today: {...today, hrv: 69}}).bodyStrain, false);
+  assert.equal(computeCapacity({history: normal, today: {...today, restingHr: 54}}).bodyStrain, false);
+  // Exactly at both thresholds is strain; an already lower score isn't raised.
+  const edge = computeCapacity({history: history({hrv: 100, restingHr: 49}), today: {sleepHours: 3, hrv: 70, restingHr: 57}});
+  assert.equal(edge.bodyStrain, true);
+  assert.ok(edge.score < 30);
+});
+
 test("a big day costs Recovery by how far above the usual it was", () => {
   assert.equal(bigDayPenalty(1.9), 0);
   assert.equal(bigDayPenalty(2), 40);

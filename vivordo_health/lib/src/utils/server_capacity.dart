@@ -11,6 +11,7 @@ class ServerCapacity {
     this.sleepNeedHours,
     this.usual,
     this.bigDay,
+    this.bodyStrain = false,
     this.activityBase,
     this.activityThreshold,
     this.todayLoad,
@@ -40,6 +41,10 @@ class ServerCapacity {
 
   /// A big day in the last 3 that's lowering Recovery (`capacity.bigDay`).
   final BigDay? bigDay;
+
+  /// Overnight HRV well under its normal and resting heart rate well over
+  /// it (`capacity.bodyStrain`), which caps Capacity (docs/scores.md §4).
+  final bool bodyStrain;
 
   /// From `capacity.activityUsual`: the usual load a big day is measured
   /// against, and the load that makes one, in today's kind: heart-rate
@@ -162,6 +167,7 @@ ServerCapacity? serverCapacityFor(
             halved: bigDay['halved'] == true,
           )
         : null,
+    bodyStrain: today['bodyStrain'] == true,
     activityBase: (scale?['base'] as num?)?.toDouble(),
     activityThreshold: (scale?['threshold'] as num?)?.toDouble(),
     todayLoad: todayLoad is num ? todayLoad.toDouble() : null,
