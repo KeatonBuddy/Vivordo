@@ -75,4 +75,39 @@ void main() {
     expect(items.last.name, 'Valid Lift');
     expect(items.last.category, 'Back');
   });
+
+  test('reads preset option groups in order, skipping unusable ones', () {
+    final options = parseExerciseCatalogOptions({
+      'exercises': [
+        {
+          'n': 'Bench Press',
+          'c': 'Chest',
+          'o': [
+            {'g': 'Angle', 'v': ['Flat', ' Incline ', 3]},
+            {'g': 'Grip', 'v': []},
+            {'g': 7, 'v': ['x']},
+          ],
+        },
+        {'n': 'Plank', 'c': 'Core'},
+      ],
+    });
+
+    expect(options.keys, ['benchpress']);
+    expect(options['benchpress']!.single.name, 'Angle');
+    expect(options['benchpress']!.single.options, ['Flat', 'Incline']);
+  });
+
+  test('options round-trip through the logged name', () {
+    final name = exerciseWithOptions('Bench Press', ['Incline', 'Pause']);
+    expect(name, 'Bench Press (Incline, Pause)');
+    expect(splitExerciseOptions(name).base, 'Bench Press');
+    expect(splitExerciseOptions(name).options, ['Incline', 'Pause']);
+    expect(exerciseWithOptions('Plank', const []), 'Plank');
+    expect(splitExerciseOptions('Plank').options, isEmpty);
+  });
+
+  test('a custom option cannot break the option list', () {
+    expect(cleanExerciseOption('  tempo (3, 1) '), 'tempo 3 1');
+    expect(cleanExerciseOption(' , '), '');
+  });
 }

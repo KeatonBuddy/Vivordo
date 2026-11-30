@@ -119,4 +119,19 @@ void main() {
 
     expect(additions, isEmpty);
   });
+
+  test('an exercise logged with options is not a new custom exercise', () {
+    final additions = customExerciseAdditions(
+      catalogLoaded: true,
+      catalog: catalog,
+      known: const [(name: 'Sled Push', category: 'Legs')],
+      recovered: const [
+        (name: 'Barbell Row (Seated, Pause)', category: 'Back'),
+        (name: 'Sled Push (Heavy)', category: 'Legs'),
+        (name: 'Curl (cable)', category: 'Arms'),
+      ],
+    );
+
+    expect(additions.map((e) => e.name), ['Curl (cable)']);
+  });
 }

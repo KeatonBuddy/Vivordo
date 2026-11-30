@@ -120,4 +120,20 @@ void main() {
       'My Cable Fly',
     ]);
   });
+
+  test('favourites come first, each part A to Z', () {
+    final results = exercisePickerResults(
+      search: '',
+      filter: 'All',
+      catalog: catalog,
+      custom: const [],
+      favourites: {'cablepress', 'barbellrow'},
+    );
+
+    expect(results.defaults.map((e) => e.name), [
+      'Barbell Row',
+      'Cable Press',
+      'Arnold Press',
+    ]);
+  });
 }

@@ -19,6 +19,7 @@ class ExerciseCatalogService {
   static const _document = 'current';
 
   static List<WorkoutExerciseCatalogItem> _defaults = const [];
+  static Map<String, List<ExerciseOptionGroup>> _options = const {};
   static bool _isLoaded = false;
 
   /// The default exercises, in catalog order: the Firestore catalog once
@@ -26,6 +27,11 @@ class ExerciseCatalogService {
   /// first launch, before the catalog is seeded).
   static List<WorkoutExerciseCatalogItem> get defaults =>
       _isLoaded ? _defaults : workoutExerciseCatalog;
+
+  /// The preset option groups of the catalog exercise named [name] (any
+  /// spelling exerciseNameKey matches), or none. Empty until [prefetch].
+  static List<ExerciseOptionGroup> optionsFor(String name) =>
+      _options[exerciseNameKey(name)] ?? const [];
 
   /// Whether the catalog document was actually read.
   ///
@@ -73,6 +79,7 @@ class ExerciseCatalogService {
     if (!exists) return;
     if (data?['exercises'] is! List) return;
     _defaults = parseExerciseCatalog(data);
+    _options = parseExerciseCatalogOptions(data);
     _isLoaded = true;
   }
 
@@ -85,6 +92,7 @@ class ExerciseCatalogService {
   @visibleForTesting
   static void resetForTesting() {
     _defaults = const [];
+    _options = const {};
     _isLoaded = false;
   }
 }

@@ -20,6 +20,8 @@ class ReduceTransparency {
     });
     _channel
         .invokeMethod<bool>('reduceTransparency')
-        .then((on) => enabled.value = on ?? false, onError: (_) {});
+        .then((on) {
+          enabled.value = on ?? false;
+        }, onError: (_) {}); // Android has no handler: MissingPluginException.
   }
 }

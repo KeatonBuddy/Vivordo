@@ -50,6 +50,18 @@ import 'workout_summary_screen.dart';
 const _purple = Color(0xFF6B5CE7);
 const _muted = Color(0xFF85859B);
 
+/// One colour per option group, in the catalog's group order, so Position
+/// chips always look alike. Options a person added use _muted.
+const _optionGroupColors = [
+  Color(0xFF2F80ED), // Position
+  Color(0xFFE2557B), // Arms & legs
+  Color(0xFF16A37F), // Grip width
+  Color(0xFFD9822B), // Grip
+  _purple, // Equipment
+  Color(0xFF0FA3B1), // Angle
+  Color(0xFFB0539C), // Stance
+];
+
 /// Shared in-memory workout timer state for navigation affordances.
 class FitnessWorkoutTimerState {
   const FitnessWorkoutTimerState._();
@@ -2304,21 +2316,27 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
   }
 
   Future<void> _restorePreviousSets() async {
-    final missing = exercises.where((e) => !e.historyLoaded).toList();
+    final missing = {
+      for (final exercise in exercises)
+        if (!exercise.historyLoaded) exercise: exercise.name,
+    };
     if (missing.isEmpty) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     try {
       final history = await WorkoutService.loadLatestExerciseSets(
-        missing.map((e) => e.name),
+        missing.values,
       );
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       setState(() {
-        for (final exercise in missing) {
-          if (!exercises.contains(exercise) || exercise.historyLoaded) continue;
-          exercise.applyHistory(
-            history[exercise.name.trim().toLowerCase()] ?? [],
-          );
+        for (final MapEntry(key: exercise, value: name) in missing.entries) {
+          // Switched to another variation meanwhile: its own reload follows.
+          if (!exercises.contains(exercise) ||
+              exercise.historyLoaded ||
+              exercise.name != name) {
+            continue;
+          }
+          exercise.applyHistory(history[name.trim().toLowerCase()] ?? []);
         }
       });
       await draft.persist();
@@ -2428,21 +2446,69 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
 
     if (newDefinitions.isEmpty) return;
     try {
-      final previousSets = await WorkoutService.loadLatestExerciseSets(
-        newDefinitions.map((definition) => definition.name),
+      // Start each new exercise with the options it was last logged with.
+      final added = [
+        for (final exercise in exercises)
+          if (newDefinitions.any((d) => d.name == exercise.name)) exercise,
+      ];
+      final variants = await WorkoutService.loadLatestVariants(
+        added.map((exercise) => exercise.name),
       );
       if (!mounted) return;
       setState(() {
-        for (final exercise in exercises) {
-          final saved = previousSets[exercise.name.trim().toLowerCase()];
-          if (!newDefinitions.any((d) => d.name == exercise.name)) continue;
-          exercise.applyHistory(saved ?? []);
+        for (final exercise in added) {
+          final variant = variants[exerciseNameKey(exercise.name)];
+          if (variant == null ||
+              !exercises.contains(exercise) ||
+              exercise.sets.any((set) => !set.isEmpty) ||
+              exercises.any((other) => other.name == variant)) {
+            continue;
+          }
+          exercise.switchTo((
+            name: variant,
+            category: exercise.definition.category,
+          ));
+        }
+      });
+      final names = {for (final exercise in added) exercise: exercise.name};
+      final previousSets = await WorkoutService.loadLatestExerciseSets(
+        names.values,
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final MapEntry(key: exercise, value: name) in names.entries) {
+          // Switched meanwhile: _changeVariant loads that variation's sets.
+          if (!exercises.contains(exercise) ||
+              exercise.historyLoaded ||
+              exercise.name != name) {
+            continue;
+          }
+          exercise.applyHistory(previousSets[name.trim().toLowerCase()] ?? []);
         }
       });
       await draft.persist();
     } catch (error) {
       debugPrint('Could not load previous exercise sets: $error');
     }
+  }
+
+  void _changeVariant(
+    _WorkoutExercise exercise,
+    WorkoutExerciseCatalogItem variant,
+  ) {
+    // Two cards with one name would merge, losing one's sets, the next time
+    // the picker returns.
+    if (exercises.any((other) => other.name == variant.name)) {
+      showToast(context, '${variant.name} is already in this workout.');
+      return;
+    }
+    setState(() => exercise.switchTo(variant));
+    unawaited(draft.persist());
+    FitnessWorkoutTimerState.update(
+      title: draft.liveActivityTitle,
+      exerciseCount: exercises.length,
+    );
+    unawaited(_restorePreviousSets());
   }
 
   Future<void> _saveWorkoutTemplate() async {
@@ -2578,23 +2644,40 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
         );
         continue;
       }
+      // Typed in Settings → Units, saved in lb (weightLbs).
+      WorkoutSetSide? side(String lbs, String reps) {
+        final weight = double.tryParse(lbs);
+        final count = int.tryParse(reps);
+        if (weight == null || weight < 0 || count == null || count <= 0) {
+          return null;
+        }
+        return (weightLbs: units.liftToLbs(weight), reps: count);
+      }
+
       final sets = <WorkoutSetRecord>[];
       for (final set in exercise.sets) {
         // Untouched rows are dropped; half-filled ones are outlined.
         if (set.isEmpty) continue;
-        final weight = double.tryParse(set.lbs);
-        final reps = int.tryParse(set.reps);
-        if (weight == null || weight < 0 || reps == null || reps <= 0) {
+        final left = side(set.lbs, set.reps);
+        final right = exercise.perSide
+            ? side(set.lbsRight, set.repsRight)
+            : null;
+        if (left == null || (exercise.perSide && right == null)) {
           set.invalid = true;
           continue;
         }
-        // Typed in Settings → Units, saved in lb (weightLbs).
         sets.add(
-          WorkoutSetRecord(
-            weightLbs: units.liftToLbs(weight),
-            reps: reps,
-            loggedAt: set.loggedAt,
-          ),
+          right == null
+              ? WorkoutSetRecord(
+                  weightLbs: left.weightLbs,
+                  reps: left.reps,
+                  loggedAt: set.loggedAt,
+                )
+              : WorkoutSetRecord.perSide(
+                  left: left,
+                  right: right,
+                  loggedAt: set.loggedAt,
+                ),
         );
       }
       if (sets.isEmpty) continue;
@@ -2892,6 +2975,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
               key: ObjectKey(exercise),
               exercise: exercise,
               distanceDisplay: _distanceDisplay,
+              onVariantChanged: (variant) => _changeVariant(exercise, variant),
               onChanged: () {
                 _updateSetCount();
                 unawaited(draft.persist());
@@ -3356,8 +3440,14 @@ class _WorkoutSet {
   _WorkoutSet({this.previous});
 
   WorkoutSetRecord? previous;
+
+  /// The set, or its left side when the exercise is logged per side.
   String lbs = '';
   String reps = '';
+
+  /// The right side; empty unless the exercise is logged per side.
+  String lbsRight = '';
+  String repsRight = '';
 
   /// When reps were first entered: roughly when the set was done.
   DateTime? loggedAt;
@@ -3368,11 +3458,14 @@ class _WorkoutSet {
   /// Finds the row to scroll to when [invalid].
   final rowKey = GlobalKey();
 
-  bool get isEmpty => lbs.trim().isEmpty && reps.trim().isEmpty;
+  bool get isEmpty =>
+      [lbs, reps, lbsRight, repsRight].every((value) => value.trim().isEmpty);
 
   Map<String, dynamic> toJson() => {
     'lbs': lbs,
     'reps': reps,
+    if (lbsRight.isNotEmpty) 'lbsRight': lbsRight,
+    if (repsRight.isNotEmpty) 'repsRight': repsRight,
     'previous': previous?.toMap(),
     'loggedAt': ?loggedAt?.toIso8601String(),
   };
@@ -3385,7 +3478,12 @@ WorkoutSetRecord? _previousSetFromJson(dynamic value) {
   if (weight is! num || reps is! num || !weight.isFinite || !reps.isFinite) {
     return null;
   }
-  return WorkoutSetRecord(weightLbs: weight.toDouble(), reps: reps.toInt());
+  return WorkoutSetRecord(
+    weightLbs: weight.toDouble(),
+    reps: reps.toInt(),
+    left: WorkoutSetRecord.sideFromMap(value['left']),
+    right: WorkoutSetRecord.sideFromMap(value['right']),
+  );
 }
 
 class _WorkoutExercise {
@@ -3398,15 +3496,43 @@ class _WorkoutExercise {
            _WorkoutSet(previous: previousSets.elementAtOrNull(i)),
        ];
 
-  final _ExerciseDefinition definition;
+  _ExerciseDefinition definition;
   final List<WorkoutSetRecord> previousSets;
   bool historyLoaded = false;
+
+  /// Becomes [variant] of the same exercise, keeping the sets. Previous is
+  /// per name, so it's cleared for _restorePreviousSets to reload.
+  void switchTo(WorkoutExerciseCatalogItem variant) {
+    final wasOneSided = _isOneSided(name);
+    definition = _ExerciseDefinition(
+      name: variant.name,
+      category: variant.category,
+      targetSets: definition.targetSets,
+      targetReps: definition.targetReps,
+    );
+    previousSets.clear();
+    historyLoaded = false;
+    for (final set in sets) {
+      set.previous = null;
+    }
+    // Single arm or leg is logged a side at a time; leaving it goes back.
+    final oneSided = _isOneSided(name);
+    if (oneSided ? !perSide : wasOneSided && perSide) togglePerSide();
+  }
+
+  static bool _isOneSided(String name) => splitExerciseOptions(name).options
+      .any((o) => const {'single arm', 'single leg'}.contains(o.toLowerCase()));
 
   void applyHistory(List<WorkoutSetRecord> history) {
     previousSets
       ..clear()
       ..addAll(history);
     historyLoaded = true;
+    // Logged per side last time: start that way again, before any typing.
+    if ((history.firstOrNull?.isPerSide ?? false) &&
+        sets.every((set) => set.isEmpty)) {
+      perSide = true;
+    }
     for (var i = 0; i < sets.length; i++) {
       sets[i].previous ??= history.elementAtOrNull(i);
     }
@@ -3414,6 +3540,20 @@ class _WorkoutExercise {
 
   final List<_WorkoutSet> sets;
   String distanceKm = '';
+
+  /// Each set is logged as a left and a right side (single arm or leg).
+  bool perSide = false;
+
+  /// Turning it off drops the right sides, so they can't make a set invalid.
+  void togglePerSide() {
+    perSide = !perSide;
+    if (perSide) return;
+    for (final set in sets) {
+      set
+        ..lbsRight = ''
+        ..repsRight = '';
+    }
+  }
 
   String get name => definition.name;
 
@@ -3430,6 +3570,7 @@ class _WorkoutExercise {
     'targetSets': ?definition.targetSets,
     'targetReps': ?definition.targetReps,
     'distanceKm': distanceKm,
+    if (perSide) 'perSide': true,
     'historyLoaded': historyLoaded,
     'previousSets': previousSets.map((s) => s.toMap()).toList(),
     'sets': sets.map((set) => set.toJson()).toList(),
@@ -3450,6 +3591,7 @@ class _WorkoutExercise {
     );
     exercise.historyLoaded = json['historyLoaded'] == true;
     exercise.distanceKm = json['distanceKm'] as String? ?? '';
+    exercise.perSide = json['perSide'] == true;
     final savedSets = json['sets'];
     if (savedSets is List) {
       exercise.sets
@@ -3462,6 +3604,8 @@ class _WorkoutExercise {
             );
             set.lbs = map['lbs'] as String? ?? '';
             set.reps = map['reps'] as String? ?? '';
+            set.lbsRight = map['lbsRight'] as String? ?? '';
+            set.repsRight = map['repsRight'] as String? ?? '';
             set.loggedAt = DateTime.tryParse(map['loggedAt'] as String? ?? '');
             return set;
           }),
@@ -3499,6 +3643,151 @@ Widget workoutExerciseCardForTesting({
   );
 }
 
+/// A bubble over the screen, pointing at [anchor], offering [group]'s
+/// options as pills. Returns the option tapped, '' for none, or null when
+/// dismissed.
+Future<String?> _showOptionBubble(
+  BuildContext anchor, {
+  required ExerciseOptionGroup group,
+  required Color color,
+  required String selected,
+}) {
+  final box = anchor.findRenderObject()! as RenderBox;
+  final chip = box.localToGlobal(Offset.zero) & box.size;
+  return showGeneralDialog<String>(
+    context: anchor,
+    barrierDismissible: true,
+    barrierLabel: 'Close ${group.name}',
+    barrierColor: Colors.black.withValues(alpha: .18),
+    transitionDuration: const Duration(milliseconds: 180),
+    pageBuilder: (context, _, _) {
+      final screen = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
+      final width = math.min(screen.width - 32, 320.0);
+      final left = (chip.center.dx - width / 2).clamp(
+        16.0,
+        screen.width - 16 - width,
+      );
+      // Below the chip unless it sits in the bottom third of the screen.
+      final below = chip.bottom < screen.height * 2 / 3;
+      final colors = context.vivordoColors;
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final surface = dark ? const Color(0xFF2A2A31) : Colors.white;
+      final pointer = Transform.rotate(
+        angle: math.pi / 4,
+        child: Container(width: 14, height: 14, color: surface),
+      );
+      Widget pill(String value, String text) {
+        final on = value == selected || (value.isEmpty && selected.isEmpty);
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            Navigator.pop(context, value);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: on ? color : color.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: on ? Colors.white : color,
+              ),
+            ),
+          ),
+        );
+      }
+
+      final bubble = Material(
+        color: surface,
+        elevation: 14,
+        shadowColor: Colors.black.withValues(alpha: dark ? .5 : .22),
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                group.name,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final value in group.options) pill(value, value),
+                  pill('', 'None'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      final arrowX = (chip.center.dx - left - 7).clamp(14.0, width - 28);
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            width: width,
+            top: below ? chip.bottom + 6 : null,
+            bottom: below ? null : screen.height - chip.top + 6,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    (below
+                        ? screen.height - chip.bottom - padding.bottom
+                        : chip.top - padding.top) -
+                    24,
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  bubble,
+                  Positioned(
+                    left: arrowX,
+                    top: below ? -6 : null,
+                    bottom: below ? null : -6,
+                    child: pointer,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween(begin: .92, end: 1.0).animate(curved),
+          alignment: Alignment(
+            (chip.center.dx / MediaQuery.sizeOf(context).width) * 2 - 1,
+            (chip.center.dy / MediaQuery.sizeOf(context).height) * 2 - 1,
+          ),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
 class _WorkoutExerciseCard extends StatefulWidget {
   const _WorkoutExerciseCard({
     super.key,
@@ -3506,12 +3795,16 @@ class _WorkoutExerciseCard extends StatefulWidget {
     required this.distanceDisplay,
     required this.onChanged,
     required this.onRemove,
+    this.onVariantChanged,
   });
 
   final _WorkoutExercise exercise;
   final ValueNotifier<({double? km, bool loading})> distanceDisplay;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
+
+  /// Switches to another variation of the exercise; null hides Details.
+  final ValueChanged<WorkoutExerciseCatalogItem>? onVariantChanged;
 
   @override
   State<_WorkoutExerciseCard> createState() => _WorkoutExerciseCardState();
@@ -3523,6 +3816,217 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
   void onChanged() {
     setState(() {});
     widget.onChanged();
+  }
+
+  /// The exercise without its options, and the options chosen.
+  ({String base, List<String> options}) get _split =>
+      splitExerciseOptions(exercise.name);
+
+  /// Switches to [base] with [selected]: presets in group order, then the
+  /// person's own options in the order chosen.
+  static String _withOptions(
+    String base,
+    List<ExerciseOptionGroup> presets,
+    Set<String> selected,
+  ) {
+    final preset = {for (final group in presets) ...group.options};
+    return exerciseWithOptions(base, [
+      for (final group in presets) ...group.options.where(selected.contains),
+      ...selected.where((option) => !preset.contains(option)),
+    ]);
+  }
+
+  void _switchTo(String name) {
+    if (name == exercise.name) return;
+    widget.onVariantChanged?.call((
+      name: name,
+      category: exercise.definition.category,
+    ));
+  }
+
+  /// One chosen option, in its group's colour. Tapping it offers the rest of
+  /// that group for a quick switch; an option of the person's own opens
+  /// Details.
+  Widget _optionChip(String option, List<ExerciseOptionGroup> presets) {
+    final groupIndex = presets.indexWhere((g) => g.options.contains(option));
+    final color = groupIndex < 0
+        ? _muted
+        : _optionGroupColors[groupIndex % _optionGroupColors.length];
+    final label = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .14),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        option,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+    if (groupIndex < 0) {
+      return GestureDetector(onTap: _showDetails, child: label);
+    }
+    final group = presets[groupIndex];
+    final current = _split.options.toSet();
+    return Builder(
+      builder: (chipContext) => GestureDetector(
+        onTap: () async {
+          HapticFeedback.selectionClick();
+          final value = await _showOptionBubble(
+            chipContext,
+            group: group,
+            color: color,
+            selected: option,
+          );
+          if (value == null || !mounted) return;
+          _switchTo(
+            _withOptions(_split.base, presets, {
+              ...current.where((o) => !group.options.contains(o)),
+              if (value.isNotEmpty) value,
+            }),
+          );
+        },
+        child: label,
+      ),
+    );
+  }
+
+  /// The catalog's preset options for the exercise, then any the person has
+  /// added. Done switches the card to the base plus what's chosen.
+  Future<void> _showDetails() async {
+    final (:base, options: current) = _split;
+    final presets = ExerciseCatalogService.optionsFor(base);
+    final presetOptions = {for (final group in presets) ...group.options};
+    final selected = {...current};
+    final custom = [...current.where((o) => !presetOptions.contains(o))];
+    // Not disposed: the sheet's field is still animating out.
+    final controller = TextEditingController();
+    StateSetter? setSheet;
+    unawaited(
+      WorkoutService.loadExerciseOptions(base)
+          .then((saved) {
+            final fresh = saved.where(
+              (o) => !presetOptions.contains(o) && !custom.contains(o),
+            );
+            if (fresh.isEmpty) return;
+            custom.addAll(fresh);
+            setSheet?.call(() {});
+          })
+          .catchError((_) {}),
+    );
+
+    String compose() => _withOptions(base, presets, selected);
+
+    void toggle(String option) {
+      if (!selected.remove(option)) {
+        // Within a group a person picks one: Seated or Standing, never both.
+        for (final group in presets) {
+          if (group.options.contains(option)) {
+            selected.removeAll(group.options);
+          }
+        }
+        selected.add(option);
+      }
+    }
+
+    void addOption() {
+      final typed = cleanExerciseOption(controller.text);
+      controller.clear();
+      if (typed.isEmpty) return;
+      final existing = [...presetOptions, ...custom].where(
+        (o) => o.toLowerCase() == typed.toLowerCase(),
+      );
+      final option = existing.firstOrNull ?? typed;
+      if (existing.isEmpty) {
+        custom.add(option);
+        unawaited(
+          WorkoutService.saveExerciseOption(
+            base,
+            option,
+          ).catchError((_) {}),
+        );
+      }
+      if (!selected.contains(option)) toggle(option);
+    }
+
+    Widget chip(String option, StateSetter setSheetState) => ChoiceChip(
+      label: Text(option),
+      selected: selected.contains(option),
+      onSelected: (_) {
+        HapticFeedback.selectionClick();
+        setSheetState(() => toggle(option));
+      },
+      selectedColor: _purple,
+      labelStyle: TextStyle(
+        color: selected.contains(option) ? Colors.white : _muted,
+        fontWeight: FontWeight.w700,
+      ),
+      showCheckmark: false,
+    );
+
+    Widget chips(Iterable<String> options, StateSetter setSheetState) =>
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final o in options) chip(o, setSheetState)],
+          ),
+        );
+
+    final chosen = await showAppleSheet<String>(
+      context,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          setSheet = setSheetState;
+          return AppleFormSheet(
+            title: base,
+            onDone: () {
+              addOption();
+              Navigator.pop(sheetContext, compose());
+            },
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: Text(
+                  'Logs as ${compose()}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.vivordoColors.textSecondary,
+                  ),
+                ),
+              ),
+              for (final group in presets)
+                AppleFormGroup(
+                  header: group.name,
+                  children: [chips(group.options, setSheetState)],
+                ),
+              AppleFormGroup(
+                header: 'Your options',
+                children: [
+                  if (custom.isNotEmpty) chips(custom, setSheetState),
+                  AppleFormTextRow(
+                    controller: controller,
+                    placeholder: 'Add an option, e.g. Pause',
+                    textCapitalization: TextCapitalization.sentences,
+                  ),
+                  AppleFormRow(
+                    label: 'Add option',
+                    onTap: () => setSheetState(addOption),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    setSheet = null;
+    if (chosen != null) _switchTo(chosen);
   }
 
   @override
@@ -3538,12 +4042,51 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    exercise.name,
+                    widget.onVariantChanged == null
+                        ? exercise.name
+                        : _split.base,
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                  if (widget.onVariantChanged != null)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 34),
+                          onPressed: _showDetails,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Details',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: _purple,
+                                ),
+                              ),
+                              SizedBox(width: 2),
+                              Icon(
+                                CupertinoIcons.chevron_right,
+                                size: 13,
+                                color: _purple,
+                              ),
+                            ],
+                          ),
+                        ),
+                        for (final option in _split.options)
+                          _optionChip(
+                            option,
+                            ExerciseCatalogService.optionsFor(_split.base),
+                          ),
+                      ],
+                    ),
                   if (exercise.targetLabel case final target?
                       when !exercise.isDistanceExercise &&
                           !exercise.isSportsExercise) ...[
@@ -3573,9 +4116,22 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
             IosPullDownMenu<String>(
               tooltip: 'Exercise actions',
               icon: CupertinoIcons.ellipsis,
-              onSelected: (_) => onRemove(),
-              actions: const [
-                IosMenuAction(
+              onSelected: (action) {
+                if (action != 'sides') return onRemove();
+                HapticFeedback.selectionClick();
+                exercise.togglePerSide();
+                onChanged();
+              },
+              actions: [
+                if (!exercise.isDistanceExercise && !exercise.isSportsExercise)
+                  IosMenuAction(
+                    value: 'sides',
+                    label: exercise.perSide
+                        ? 'Log both sides together'
+                        : 'Log each side',
+                    icon: CupertinoIcons.arrow_left_right,
+                  ),
+                const IosMenuAction(
                   value: 'remove',
                   label: 'Remove exercise',
                   icon: CupertinoIcons.minus_circle,
@@ -3660,62 +4216,66 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
             ),
           )
         else ...[
-          Row(
-            children: [
-              const SizedBox(
-                width: 70,
-                child: Text(
-                  'Previous',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _muted,
+          if (exercise.perSide)
+            const _PerSideHeader()
+          else
+            Row(
+              children: [
+                const SizedBox(
+                  width: 70,
+                  child: Text(
+                    'Previous',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _muted,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(
-                width: 38,
-                child: Text(
-                  'Set',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _muted,
+                const SizedBox(
+                  width: 38,
+                  child: Text(
+                    'Set',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _muted,
+                    ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: Text(
-                  _units(context).liftLabel,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _muted,
+                Expanded(
+                  child: Text(
+                    _units(context).liftLabel,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _muted,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Reps',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _muted,
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Reps',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _muted,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(width: 44),
-            ],
-          ),
+                SizedBox(width: 44),
+              ],
+            ),
           const SizedBox(height: 8),
           for (var index = 0; index < exercise.sets.length; index++) ...[
             _WorkoutSetRow(
               key: exercise.sets[index].rowKey,
               number: index + 1,
               set: exercise.sets[index],
+              perSide: exercise.perSide,
               repsHint: exercise.definition.targetReps,
               onChanged: onChanged,
               onRemove: () {
@@ -3752,6 +4312,57 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
   );
 }
 
+/// Column labels for an exercise logged per side: Left and Right, each over
+/// its weight and reps. Widths match _WorkoutSetRow's per-side layout.
+class _PerSideHeader extends StatelessWidget {
+  const _PerSideHeader();
+
+  static const _style = TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w800,
+    color: _muted,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Widget label(String text, {Color? color}) => Expanded(
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: color == null ? _style : _style.copyWith(color: color),
+      ),
+    );
+    final lift = _units(context).liftLabel;
+    return Column(
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: 32),
+            label('LEFT', color: _purple),
+            const SizedBox(width: 12),
+            label('RIGHT', color: _purple),
+            const SizedBox(width: 40),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            const SizedBox(width: 32, child: Text('Set', style: _style)),
+            label(lift),
+            const SizedBox(width: 6),
+            label('Reps'),
+            const SizedBox(width: 12),
+            label(lift),
+            const SizedBox(width: 6),
+            label('Reps'),
+            const SizedBox(width: 40),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _WorkoutSetRow extends StatelessWidget {
   const _WorkoutSetRow({
     super.key,
@@ -3759,11 +4370,15 @@ class _WorkoutSetRow extends StatelessWidget {
     required this.set,
     required this.onChanged,
     required this.onRemove,
+    this.perSide = false,
     this.repsHint,
   });
 
   final int number;
   final _WorkoutSet set;
+
+  /// Two columns, left and right, instead of one weight and reps.
+  final bool perSide;
 
   /// The routine's target reps, shown until the user types their own.
   final String? repsHint;
@@ -3777,90 +4392,148 @@ class _WorkoutSetRow extends StatelessWidget {
         )
       : null;
 
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      SizedBox(
-        width: 70,
-        child: Text(
-          set.previous == null
-              ? '—'
-              : '${_units(context).liftNumber(set.previous!.weightLbs)} × ${set.previous!.reps}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: _muted, fontSize: 12),
+  Widget _field({
+    required String label,
+    required String value,
+    required bool isReps,
+    required ValueChanged<String> onValue,
+    String? hint,
+  }) => Expanded(
+    child: Semantics(
+      label: label,
+      child: TextFormField(
+        initialValue: value,
+        keyboardType: isReps
+            ? TextInputType.number
+            : const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.done,
+        textAlign: TextAlign.center,
+        decoration: InputDecoration(
+          isDense: true,
+          border: const OutlineInputBorder(),
+          enabledBorder: _invalidBorder,
+          hintText: hint,
+          hintStyle: const TextStyle(color: _muted),
         ),
+        onChanged: (value) {
+          onValue(value);
+          set.invalid = false;
+          if (isReps && value.isNotEmpty) set.loggedAt ??= DateTime.now();
+          onChanged();
+        },
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+        onFieldSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       ),
-      SizedBox(
-        width: 38,
-        child: Text(
-          '$number',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-      ),
-      Expanded(
-        child: Semantics(
-          label: 'Set $number weight, ${_units(context).liftLabel}',
-          child: TextFormField(
-            initialValue: set.lbs,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.done,
-            textAlign: TextAlign.center,
-            decoration: InputDecoration(
-              isDense: true,
-              border: const OutlineInputBorder(),
-              enabledBorder: _invalidBorder,
-            ),
-            onChanged: (value) {
-              set.lbs = value;
-              set.invalid = false;
-              onChanged();
-            },
-            onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-            onFieldSubmitted: (_) =>
-                FocusManager.instance.primaryFocus?.unfocus(),
-          ),
-        ),
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Semantics(
-          label: 'Set $number reps',
-          child: TextFormField(
-            initialValue: set.reps,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            textAlign: TextAlign.center,
-            decoration: InputDecoration(
-              isDense: true,
-              border: const OutlineInputBorder(),
-              enabledBorder: _invalidBorder,
-              hintText: repsHint,
-              hintStyle: const TextStyle(color: _muted),
-            ),
-            onChanged: (value) {
-              set.reps = value;
-              set.invalid = false;
-              if (value.isNotEmpty) set.loggedAt ??= DateTime.now();
-              onChanged();
-            },
-            onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-            onFieldSubmitted: (_) =>
-                FocusManager.instance.primaryFocus?.unfocus(),
-          ),
-        ),
-      ),
-      SizedBox(
-        width: 44,
-        child: IconButton(
-          tooltip: 'Remove set',
-          onPressed: onRemove,
-          icon: const Icon(CupertinoIcons.xmark, color: _muted),
-        ),
-      ),
-    ],
+    ),
   );
+
+  Widget _number(double width) => SizedBox(
+    width: width,
+    child: Text(
+      '$number',
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontWeight: FontWeight.w800),
+    ),
+  );
+
+  Widget _remove(double width) => SizedBox(
+    width: width,
+    child: IconButton(
+      tooltip: 'Remove set',
+      onPressed: onRemove,
+      icon: const Icon(CupertinoIcons.xmark, color: _muted),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final units = _units(context);
+    if (perSide) {
+      // No room for a Previous column: last time shows as each field's hint.
+      final previous = set.previous;
+      WorkoutSetSide? last(WorkoutSetSide? side) =>
+          side ??
+          (previous == null
+              ? null
+              : (weightLbs: previous.weightLbs, reps: previous.reps));
+      final lastLeft = last(previous?.left), lastRight = last(previous?.right);
+      // Keyed per layout so a toggle never hands a field's text to another.
+      return Row(
+        key: const ValueKey('perSide'),
+        children: [
+          _number(32),
+          _field(
+            label: 'Set $number left weight, ${units.liftLabel}',
+            value: set.lbs,
+            isReps: false,
+            hint: lastLeft == null
+                ? null
+                : units.liftNumber(lastLeft.weightLbs),
+            onValue: (value) => set.lbs = value,
+          ),
+          const SizedBox(width: 6),
+          _field(
+            label: 'Set $number left reps',
+            value: set.reps,
+            isReps: true,
+            hint: lastLeft?.reps.toString() ?? repsHint,
+            onValue: (value) => set.reps = value,
+          ),
+          const SizedBox(width: 12),
+          _field(
+            label: 'Set $number right weight, ${units.liftLabel}',
+            value: set.lbsRight,
+            isReps: false,
+            hint: lastRight == null
+                ? null
+                : units.liftNumber(lastRight.weightLbs),
+            onValue: (value) => set.lbsRight = value,
+          ),
+          const SizedBox(width: 6),
+          _field(
+            label: 'Set $number right reps',
+            value: set.repsRight,
+            isReps: true,
+            hint: lastRight?.reps.toString() ?? repsHint,
+            onValue: (value) => set.repsRight = value,
+          ),
+          _remove(40),
+        ],
+      );
+    }
+    return Row(
+      key: const ValueKey('together'),
+      children: [
+        SizedBox(
+          width: 70,
+          child: Text(
+            set.previous == null
+                ? '—'
+                : '${units.liftNumber(set.previous!.weightLbs)} × ${set.previous!.reps}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _muted, fontSize: 12),
+          ),
+        ),
+        _number(38),
+        _field(
+          label: 'Set $number weight, ${units.liftLabel}',
+          value: set.lbs,
+          isReps: false,
+          onValue: (value) => set.lbs = value,
+        ),
+        const SizedBox(width: 8),
+        _field(
+          label: 'Set $number reps',
+          value: set.reps,
+          isReps: true,
+          hint: repsHint,
+          onValue: (value) => set.reps = value,
+        ),
+        _remove(44),
+      ],
+    );
+  }
 }
 
 List<WorkoutExerciseCatalogItem>? _librarySource;
@@ -4097,6 +4770,7 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
     final key = exerciseNameKey(exercise.name);
     return _ExercisePickerRow(
       exercise: exercise,
+      title: exercise.name,
       selected: _selected.contains(exercise.name),
       favourite: _favourites.contains(key),
       onFavourite: !_favouritesLoaded || _savingFavourites.contains(key)
@@ -4461,6 +5135,7 @@ class _PickerSectionTitle extends StatelessWidget {
 class _ExercisePickerRow extends StatelessWidget {
   const _ExercisePickerRow({
     required this.exercise,
+    required this.title,
     required this.selected,
     required this.onTap,
     required this.favourite,
@@ -4468,6 +5143,7 @@ class _ExercisePickerRow extends StatelessWidget {
   });
 
   final _ExerciseDefinition exercise;
+  final String title;
   final bool selected;
   final VoidCallback onTap;
   final bool favourite;
@@ -4489,7 +5165,7 @@ class _ExercisePickerRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    exercise.name,
+                    title,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,

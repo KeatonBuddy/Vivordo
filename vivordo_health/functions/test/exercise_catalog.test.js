@@ -24,6 +24,17 @@ test("preserves entry order", () => {
   assert.deepEqual(doc.exercises.map((e) => e.n), ["A", "B", "C"]);
 });
 
+test("keeps option groups in order and drops empty ones", () => {
+  const doc = buildCatalogDocument([{n: "Row", c: "Back", o: [
+    {g: "Position", v: ["Seated", " Standing "]},
+    {g: "Grip", v: []},
+  ]}], 1);
+
+  assert.deepEqual(doc.exercises[0].o, [
+    {g: "Position", v: ["Seated", "Standing"]},
+  ]);
+});
+
 test("rejects an entry with no name", () => {
   assert.throws(
       () => buildCatalogDocument([{n: "  ", c: "Chest"}], 1),
@@ -37,15 +48,15 @@ test("defaults a missing category to Other", () => {
   assert.equal(doc.exercises[0].c, "Other");
 });
 
-test("the committed seed has 1128 uniquely named entries", () => {
-  assert.equal(seed.length, 1128);
-  assert.equal(new Set(seed.map((e) => e.n)).size, 1128);
+test("the committed seed has 113 uniquely named entries", () => {
+  assert.equal(seed.length, 113);
+  assert.equal(new Set(seed.map((e) => e.n)).size, 113);
 });
 
 test("the committed seed builds a document under the 1MB limit", () => {
   const doc = buildCatalogDocument(seed, 1);
 
-  assert.equal(doc.exercises.length, 1128);
+  assert.equal(doc.exercises.length, 113);
   assert.ok(
       Buffer.byteLength(JSON.stringify(doc)) < 1024 * 1024,
       "catalog document must fit in one Firestore document",

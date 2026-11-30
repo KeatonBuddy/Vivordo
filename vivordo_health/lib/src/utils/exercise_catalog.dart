@@ -34,3 +34,66 @@ List<WorkoutExerciseCatalogItem> parseExerciseCatalog(
   }
   return List.unmodifiable(items);
 }
+
+/// A set of alternatives an exercise offers, e.g. Position: Seated, Standing.
+/// A person picks at most one option from a group.
+typedef ExerciseOptionGroup = ({String name, List<String> options});
+
+/// Each catalog exercise's preset option groups, by [exerciseNameKey], read
+/// from the `o` field of `exercise_catalog/current` entries:
+/// `[{g: "Position", v: ["Seated", "Standing"]}, ...]`. Lenient like
+/// [parseExerciseCatalog]: unusable groups and options are skipped.
+Map<String, List<ExerciseOptionGroup>> parseExerciseCatalogOptions(
+  Map<String, dynamic>? data,
+) {
+  final raw = data?['exercises'];
+  if (raw is! List) return const {};
+  final result = <String, List<ExerciseOptionGroup>>{};
+  for (final entry in raw) {
+    if (entry is! Map || entry['n'] is! String || entry['o'] is! List) {
+      continue;
+    }
+    final groups = <ExerciseOptionGroup>[
+      for (final group in entry['o'] as List)
+        if (group is Map && group['g'] is String && group['v'] is List)
+          if ([
+                for (final option in group['v'] as List)
+                  if (option is String && option.trim().isNotEmpty)
+                    option.trim(),
+              ]
+              case final options when options.isNotEmpty)
+            (name: (group['g'] as String).trim(), options: options),
+    ];
+    if (groups.isNotEmpty) {
+      result[exerciseNameKey(entry['n'] as String)] = List.unmodifiable(groups);
+    }
+  }
+  return Map.unmodifiable(result);
+}
+
+/// The name an exercise logs under with [options] chosen:
+/// "Bench Press (Incline, Pause)", or just [base] with none.
+String exerciseWithOptions(String base, Iterable<String> options) =>
+    options.isEmpty ? base : '$base (${options.join(', ')})';
+
+final _withOptions = RegExp(r'^(.+?) \(([^()]+)\)$');
+
+/// Reverses [exerciseWithOptions]. A name without options is its own base.
+({String base, List<String> options}) splitExerciseOptions(String name) {
+  final match = _withOptions.firstMatch(name.trim());
+  if (match == null) return (base: name.trim(), options: const []);
+  return (
+    base: match[1]!,
+    options: [
+      for (final option in match[2]!.split(','))
+        if (option.trim().isNotEmpty) option.trim(),
+    ],
+  );
+}
+
+/// A custom option as typed, made safe for [exerciseWithOptions]: commas and
+/// parentheses would split or end the option list, so they're dropped.
+String cleanExerciseOption(String value) => value
+    .replaceAll(RegExp(r'[(),]'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();

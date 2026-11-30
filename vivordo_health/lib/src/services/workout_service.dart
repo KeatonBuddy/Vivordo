@@ -5,14 +5,39 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
+import 'package:vivordo_health/src/utils/exercise_catalog.dart';
 import 'package:vivordo_health/src/utils/personal_best.dart';
+
+/// One side of a set logged per side (single arm or single leg).
+typedef WorkoutSetSide = ({double weightLbs, int reps});
 
 class WorkoutSetRecord {
   const WorkoutSetRecord({
     required this.weightLbs,
     required this.reps,
     this.loggedAt,
+    this.left,
+    this.right,
   });
+
+  /// A set logged per side. [weightLbs] and [reps] hold the stronger side, so
+  /// set counts and personal bests need no special case.
+  factory WorkoutSetRecord.perSide({
+    required WorkoutSetSide left,
+    required WorkoutSetSide right,
+    DateTime? loggedAt,
+  }) {
+    double score(WorkoutSetSide side) =>
+        estimatedOneRepMax(weightLbs: side.weightLbs, reps: side.reps) ?? 0;
+    final best = score(right) > score(left) ? right : left;
+    return WorkoutSetRecord(
+      weightLbs: best.weightLbs,
+      reps: best.reps,
+      loggedAt: loggedAt,
+      left: left,
+      right: right,
+    );
+  }
 
   final double weightLbs;
   final int reps;
@@ -21,12 +46,36 @@ class WorkoutSetRecord {
   /// rate graph. Null on workouts saved before it was recorded.
   final DateTime? loggedAt;
 
+  /// Each side, when the set was logged per side; null otherwise.
+  final WorkoutSetSide? left;
+  final WorkoutSetSide? right;
+
+  bool get isPerSide => left != null && right != null;
+
+  static Map<String, dynamic> _sideMap(WorkoutSetSide side) => {
+    'weightLbs': side.weightLbs,
+    'reps': side.reps,
+  };
+
+  /// Reads a side written by [toMap]; null when absent or malformed.
+  static WorkoutSetSide? sideFromMap(Object? value) {
+    if (value is! Map) return null;
+    final weight = value['weightLbs'];
+    final reps = value['reps'];
+    if (weight is! num || reps is! num || !weight.isFinite || !reps.isFinite) {
+      return null;
+    }
+    return (weightLbs: weight.toDouble(), reps: reps.toInt());
+  }
+
   Map<String, dynamic> toMap() => {
     'weightLbs': weightLbs,
     'reps': reps,
     // A string, not a Timestamp: this map is also JSON (Vivordo AI's
     // context, the in-progress draft).
     if (loggedAt != null) 'loggedAt': loggedAt!.toUtc().toIso8601String(),
+    if (left != null) 'left': _sideMap(left!),
+    if (right != null) 'right': _sideMap(right!),
   };
 }
 
@@ -272,6 +321,8 @@ class SavedWorkout {
             loggedAt: DateTime.tryParse(
               rawSet['loggedAt'] as String? ?? '',
             )?.toLocal(),
+            left: WorkoutSetRecord.sideFromMap(rawSet['left']),
+            right: WorkoutSetRecord.sideFromMap(rawSet['right']),
           ),
         );
       }
@@ -956,6 +1007,35 @@ class WorkoutService {
         .toList(growable: false);
   }
 
+  /// The options this user has added to the exercise [base] beyond its
+  /// presets, in the order added. Stored on the user document as
+  /// `exerciseOptions.<exerciseNameKey(base)>`.
+  static Future<List<String>> loadExerciseOptions(String base) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const [];
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .get();
+    final saved = (doc.data()?['exerciseOptions'] as Map?)?[exerciseNameKey(
+      base,
+    )];
+    return saved is List ? saved.whereType<String>().toList() : const [];
+  }
+
+  /// Remembers [option] for [base] so Details offers it next time.
+  static Future<void> saveExerciseOption(String base, String option) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .update({
+          FieldPath(['exerciseOptions', exerciseNameKey(base)]):
+              FieldValue.arrayUnion([option]),
+        });
+  }
+
   static Future<void> saveCustomExercise({
     required String name,
     required String category,
@@ -986,6 +1066,38 @@ class WorkoutService {
       'updatedAt': FieldValue.serverTimestamp(),
       if (existing.docs.isEmpty) 'createdAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  /// The name each of [bases] was most recently logged under, options
+  /// included ("Bench Press (Incline)"), by exerciseNameKey of the base.
+  /// Bases never logged with options are left out.
+  static Future<Map<String, String>> loadLatestVariants(
+    Iterable<String> bases,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const {};
+    final requested = bases.map(exerciseNameKey).toSet()..remove('');
+    if (requested.isEmpty) return const {};
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('workouts')
+        .orderBy('completedAt', descending: true)
+        .limit(100)
+        .get();
+    final seen = <String>{};
+    final latest = <String, String>{};
+    for (final document in snapshot.docs) {
+      for (final exercise in SavedWorkout.fromDocument(document).exercises) {
+        final split = splitExerciseOptions(exercise.name);
+        final key = exerciseNameKey(split.base);
+        // The most recent log wins, even one without options.
+        if (!requested.contains(key) || !seen.add(key)) continue;
+        if (split.options.isNotEmpty) latest[key] = exercise.name.trim();
+      }
+      if (seen.length == requested.length) break;
+    }
+    return latest;
   }
 
   static Future<Map<String, List<WorkoutSetRecord>>> loadLatestExerciseSets(

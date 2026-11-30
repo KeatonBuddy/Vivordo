@@ -987,16 +987,16 @@ class _ExerciseSummaryCard extends StatelessWidget {
             for (var index = 0; index < exercise.sets.length; index++) ...[
               Divider(color: colors.border, height: 1),
               const SizedBox(height: 8),
-              _SetRow(
-                highlight: index == _personalBestSetIndex(exercise),
-                set: '${index + 1}',
-                weight: exercise.sets[index].weightLbs > 0
-                    ? _units(context).formatLift(exercise.sets[index].weightLbs)
-                    : '—',
-                reps: exercise.sets[index].reps > 0
-                    ? '${exercise.sets[index].reps}'
-                    : '—',
-              ),
+              if (_setCells(context, exercise.sets[index]) case (
+                :final weight,
+                :final reps,
+              ))
+                _SetRow(
+                  highlight: index == _personalBestSetIndex(exercise),
+                  set: '${index + 1}',
+                  weight: weight,
+                  reps: reps,
+                ),
               const SizedBox(height: 8),
             ],
           ],
@@ -1730,6 +1730,23 @@ class _ExerciseComparisonBadge extends StatelessWidget {
     );
   }
 }
+
+/// A set's weight and reps as shown; per side: "L 45 / R 40 lb" over "10 / 9".
+({String weight, String reps}) _setCells(
+  BuildContext context,
+  WorkoutSetRecord set,
+) => switch (set) {
+  WorkoutSetRecord(:final left?, :final right?) => (
+    weight:
+        'L ${_units(context).liftNumber(left.weightLbs)} / '
+        'R ${_units(context).formatLift(right.weightLbs)}',
+    reps: '${left.reps} / ${right.reps}',
+  ),
+  _ => (
+    weight: set.weightLbs > 0 ? _units(context).formatLift(set.weightLbs) : '—',
+    reps: set.reps > 0 ? '${set.reps}' : '—',
+  ),
+};
 
 class _SetRow extends StatelessWidget {
   const _SetRow({
