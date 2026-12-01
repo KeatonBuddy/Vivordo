@@ -38,7 +38,15 @@ List<PickerExercise> _matching(
             exercise.category.toLowerCase().contains(query);
         return matchesFilter && matchesSearch;
       }).toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      // Favourites first, then A to Z within each part.
+      ..sort((a, b) {
+        final starred =
+            (favourites.contains(exerciseNameKey(b.name)) ? 1 : 0) -
+            (favourites.contains(exerciseNameKey(a.name)) ? 1 : 0);
+        return starred != 0
+            ? starred
+            : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
 
 /// Splits the picker into a pinned custom section plus the defaults while
 /// browsing, and into one merged list once a search or category filter is

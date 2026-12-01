@@ -25,8 +25,21 @@ class OutlookNeedsAdminApproval implements Exception {
 /// and sends changes to Outlook events here. Changing one first asks the
 /// user to let Vivordo edit their calendar; until then it only reads.
 class OutlookCalendarService {
-  /// Off hides the Settings row and reads nothing.
-  static const bool enabled = true;
+  /// Off hides the Settings row and reads nothing. Android release builds
+  /// stay off until the Play signing hash below is filled in.
+  static bool get enabled =>
+      !(kReleaseMode &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          _androidReleaseSignatureHash.isEmpty);
+
+  // Base64 SHA-1 of the Android signing certs; each needs its msauth redirect
+  // registered in Azure and a BrowserTabActivity path in the manifest.
+  static const String _androidDebugSignatureHash = 'DEBUG_HASH_PENDING';
+  // shortcut: empty until the Play App Signing key exists; set it (and the release manifest path) after the first Play upload.
+  static const String _androidReleaseSignatureHash = '';
+
+  static String androidRedirectUri(String signatureHash) =>
+      'msauth://com.vivordo.health/${Uri.encodeComponent(signatureHash)}';
 
   static const String clientId = '07c05b6e-07ad-4ed3-bfd2-35af418decdf';
   static const String authority = 'https://login.microsoftonline.com/common';
@@ -112,6 +125,14 @@ class OutlookCalendarService {
           authority: authority,
           authorityType: AuthorityType.aad,
           broker: Broker.safariBrowser,
+        ),
+        androidConfig: AndroidConfig(
+          configFilePath: 'assets/msal_config.json',
+          redirectUri: androidRedirectUri(
+            kReleaseMode
+                ? _androidReleaseSignatureHash
+                : _androidDebugSignatureHash,
+          ),
         ),
       );
 
