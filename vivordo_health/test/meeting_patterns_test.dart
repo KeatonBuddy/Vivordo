@@ -65,6 +65,13 @@ void main() {
         reaction(category: 'routine', guests: 0, lift: r.liftBpm),
     ];
     expect(meetingPatternsFrom(oneOffs).steady.single.label, 'Routine events');
+    // A group bigger than each series in it still gives way to them.
+    final two = [
+      ...steady,
+      for (final lift in <double>[0, 1, -1, 2, 0])
+        reaction(series: 't', category: 'routine', guests: 0, lift: lift),
+    ];
+    expect(meetingPatternsFrom(two).steady.map((p) => p.id), ['s', 't']);
     // Swinging both ways isn't steady, even with a median near usual.
     final swinging = [
       for (final lift in <double>[9, -8, 0, 10, -9, 1])

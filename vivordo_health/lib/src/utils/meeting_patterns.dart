@@ -285,8 +285,12 @@ MeetingPatterns meetingPatternsFrom(List<MeetingReaction> reactions) {
   List<MeetingPattern> pick(PatternDirection direction) {
     final ranked = all.where((p) => p.direction == direction).toList()
       ..sort(
+        // Steady: repeating events first, else a group (always bigger)
+        // would come before the series it's mostly made of.
         (a, b) => direction == PatternDirection.steady
-            ? b.count.compareTo(a.count)
+            ? (a.isSeries == b.isSeries
+                  ? b.count.compareTo(a.count)
+                  : (a.isSeries ? -1 : 1))
             : b.liftBpm.abs().compareTo(a.liftBpm.abs()),
       );
     final shown = <MeetingPattern>[];
