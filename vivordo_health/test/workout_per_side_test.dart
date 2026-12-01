@@ -86,4 +86,54 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(3), '9');
     expect((latest!['sets'] as List).single['repsRight'], '9');
   });
+
+  testWidgets('drops log both sides; the superset row spans the card', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localeTestValue = const Locale('en', 'CA');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    Map<String, dynamic>? latest;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => ChangeNotifierProvider(
+          create: (_) => ThemeController(),
+          child: child,
+        ),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: workoutExerciseCardForTesting(
+              initialExercise: {
+                'name': 'Dumbbell Row',
+                'category': 'Back',
+                'perSide': true,
+                'superset': {'name': 'Curl', 'category': 'Arms'},
+                'sets': [
+                  {
+                    'lbs': '40',
+                    'reps': '8',
+                    'lbsRight': '60',
+                    'repsRight': '8',
+                    'partner': {'lbs': '', 'reps': ''},
+                  },
+                ],
+              },
+              distance: ValueNotifier((km: null, loading: false)),
+              onChanged: (json) => latest = json,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Add to set 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drop set'));
+    await tester.pumpAndSettle();
+    final drop = (latest!['sets'] as List).single['drops'].single;
+    expect((drop['lbs'], drop['lbsRight']), ('30', '45'));
+    // Set and drop have four fields each, the superset row two.
+    expect(find.byType(TextFormField), findsNWidgets(10));
+    final set = tester.getRect(find.byType(TextFormField).at(0));
+    final partner = tester.getRect(find.byType(TextFormField).at(8));
+    expect(partner.left, set.left);
+  });
 }

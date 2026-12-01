@@ -134,4 +134,19 @@ void main() {
 
     expect(additions.map((e) => e.name), ['Curl (cable)']);
   });
+
+  test('a variant is skipped but a bracketed exercise of its own is kept', () {
+    final additions = customExerciseAdditions(
+      catalogLoaded: true,
+      catalog: catalog,
+      known: const [],
+      recovered: const [
+        (name: 'Barbell Row (Pause)', category: 'Back'),
+        (name: 'Cable hip abduction (leg behind body)', category: 'Legs'),
+      ],
+    );
+    expect(additions.map((e) => e.name), [
+      'Cable hip abduction (leg behind body)',
+    ]);
+  });
 }

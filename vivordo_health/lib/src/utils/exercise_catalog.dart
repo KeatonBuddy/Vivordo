@@ -78,10 +78,18 @@ String exerciseWithOptions(String base, Iterable<String> options) =>
 
 final _withOptions = RegExp(r'^(.+?) \(([^()]+)\)$');
 
-/// Reverses [exerciseWithOptions]. A name without options is its own base.
-({String base, List<String> options}) splitExerciseOptions(String name) {
+/// Reverses [exerciseWithOptions]. A name is its own base when it has no
+/// options, when [isExercise] knows the whole name (a custom "Romanian
+/// Deadlift (RDL)"), or when it doesn't know the base (an old catalog name
+/// like "Cable hip abduction (leg behind body)").
+({String base, List<String> options}) splitExerciseOptions(
+  String name, {
+  required bool Function(String name) isExercise,
+}) {
   final match = _withOptions.firstMatch(name.trim());
-  if (match == null) return (base: name.trim(), options: const []);
+  if (match == null || isExercise(name) || !isExercise(match[1]!)) {
+    return (base: name.trim(), options: const []);
+  }
   return (
     base: match[1]!,
     options: [

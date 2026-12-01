@@ -26,7 +26,12 @@ List<WorkoutExerciseCatalogItem> customExerciseAdditions({
   final additions = <WorkoutExerciseCatalogItem>[];
   for (final exercise in recovered) {
     // "Bench Press (Incline)" is Bench Press with options, not a new exercise.
-    final base = exerciseNameKey(splitExerciseOptions(exercise.name).base);
+    final base = exerciseNameKey(
+      splitExerciseOptions(
+        exercise.name,
+        isExercise: (name) => seen.contains(exerciseNameKey(name)),
+      ).base,
+    );
     if (seen.contains(base)) continue;
     final key = exerciseNameKey(exercise.name);
     if (key.isEmpty) continue;

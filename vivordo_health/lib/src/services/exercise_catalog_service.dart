@@ -33,6 +33,26 @@ class ExerciseCatalogService {
   static List<ExerciseOptionGroup> optionsFor(String name) =>
       _options[exerciseNameKey(name)] ?? const [];
 
+  static final Set<String> _customKeys = {};
+  static List<WorkoutExerciseCatalogItem>? _keyedDefaults;
+  static Set<String> _defaultKeys = const {};
+
+  /// Custom exercises loaded or saved, so [isExercise] knows them.
+  static void rememberCustom(Iterable<String> names) =>
+      _customKeys.addAll(names.map(exerciseNameKey));
+
+  /// Whether [name] is a catalog or custom exercise in its own right, rather
+  /// than one with options chosen.
+  static bool isExercise(String name) {
+    final list = defaults;
+    if (!identical(list, _keyedDefaults)) {
+      _keyedDefaults = list;
+      _defaultKeys = {for (final e in list) exerciseNameKey(e.name)};
+    }
+    final key = exerciseNameKey(name);
+    return _defaultKeys.contains(key) || _customKeys.contains(key);
+  }
+
   /// Whether the catalog document was actually read.
   ///
   /// Distinct from `defaults.isEmpty`: a fetch failure and a genuinely empty

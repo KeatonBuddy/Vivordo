@@ -2710,8 +2710,8 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
         return (weightLbs: units.liftToLbs(weight), reps: count);
       }
 
-      // Untouched rows are dropped; half-filled ones are outlined. Only the
-      // exercise's own sets are per side, not its drops or superset rows.
+      // Untouched rows are dropped; half-filled ones are outlined. The
+      // exercise's sets and drops are per side, its superset rows never.
       WorkoutSetRecord? record(
         _WorkoutSet set, {
         bool perSide = false,
@@ -2751,7 +2751,7 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
       for (final set in exercise.sets) {
         final drops = [
           for (final drop in set.drops)
-            if (!drop.isEmpty) ?record(drop),
+            if (!drop.isEmpty) ?record(drop, perSide: exercise.perSide),
         ];
         // Drops need the set they come after.
         if (!set.isEmpty || drops.isNotEmpty) {
@@ -3683,11 +3683,21 @@ class _WorkoutExercise {
     }
     // Single arm or leg is logged a side at a time; leaving it goes back.
     final oneSided = _isOneSided(name);
-    if (oneSided ? !perSide : wasOneSided && perSide) togglePerSide();
+    if (sets.every((set) => set.isEmpty)) {
+      // Nothing typed: start fresh; this variant's history may turn it on.
+      perSide = oneSided;
+    } else if (oneSided ? !perSide : wasOneSided && perSide) {
+      togglePerSide();
+    }
   }
 
-  static bool _isOneSided(String name) => splitExerciseOptions(name).options
-      .any((o) => const {'single arm', 'single leg'}.contains(o.toLowerCase()));
+  static bool _isOneSided(String name) =>
+      splitExerciseOptions(
+        name,
+        isExercise: ExerciseCatalogService.isExercise,
+      ).options.any(
+        (o) => const {'single arm', 'single leg'}.contains(o.toLowerCase()),
+      );
 
   void applyHistory(List<WorkoutSetRecord> history) {
     previousSets
@@ -3714,8 +3724,10 @@ class _WorkoutExercise {
   void togglePerSide() {
     perSide = !perSide;
     if (perSide) return;
-    for (final set in sets) {
-      set
+    for (final row in [
+      for (final set in sets) ...[set, ...set.drops],
+    ]) {
+      row
         ..lbsRight = ''
         ..repsRight = '';
     }
@@ -4040,8 +4052,10 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
   }
 
   /// The exercise without its options, and the options chosen.
-  ({String base, List<String> options}) get _split =>
-      splitExerciseOptions(exercise.name);
+  ({String base, List<String> options}) get _split => splitExerciseOptions(
+    exercise.name,
+    isExercise: ExerciseCatalogService.isExercise,
+  );
 
   /// Switches to [base] with [selected]: presets in group order, then the
   /// person's own options in the order chosen.
@@ -4158,17 +4172,15 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
       final typed = cleanExerciseOption(controller.text);
       controller.clear();
       if (typed.isEmpty) return;
-      final existing = [...presetOptions, ...custom].where(
-        (o) => o.toLowerCase() == typed.toLowerCase(),
-      );
+      final existing = [
+        ...presetOptions,
+        ...custom,
+      ].where((o) => o.toLowerCase() == typed.toLowerCase());
       final option = existing.firstOrNull ?? typed;
       if (existing.isEmpty) {
         custom.add(option);
         unawaited(
-          WorkoutService.saveExerciseOption(
-            base,
-            option,
-          ).catchError((_) {}),
+          WorkoutService.saveExerciseOption(base, option).catchError((_) {}),
         );
       }
       if (!selected.contains(option)) toggle(option);
@@ -4263,22 +4275,22 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
 
   /// A drop under [set], about 25% lighter than the row above it.
   void _addDrop(_WorkoutSet set) {
-    final above = double.tryParse(
-      (set.drops.isEmpty ? set : set.drops.last).lbs,
-    );
+    final above = set.drops.isEmpty ? set : set.drops.last;
     final step = context.read<ThemeController>().units.liftWeight == MassUnit.kg
         ? 2.5
         : 5;
-    final lighter = above == null || above <= 0
-        ? null
-        : math.max(step, (above * .75 / step).round() * step);
+    // About 25% lighter, to the step; empty when there's no weight above.
+    String lighter(String weight) {
+      final value = double.tryParse(weight);
+      if (value == null || value <= 0) return '';
+      final next = math.max(step, (value * .75 / step).round() * step);
+      return next == next.roundToDouble() ? '${next.round()}' : '$next';
+    }
+
     set.drops.add(
       _WorkoutSet()
-        ..lbs = lighter == null
-            ? ''
-            : lighter == lighter.roundToDouble()
-            ? '${lighter.round()}'
-            : '$lighter',
+        ..lbs = lighter(above.lbs)
+        ..lbsRight = exercise.perSide ? lighter(above.lbsRight) : '',
     );
     onChanged();
   }
@@ -4620,6 +4632,7 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
                 label: 'D',
                 name: 'Set ${index + 1} drop ${dropIndex + 1}',
                 set: drop,
+                perSide: exercise.perSide,
                 onChanged: onChanged,
                 onRemove: () {
                   exercise.sets[index].drops.removeAt(dropIndex);
@@ -4632,6 +4645,7 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
                 label: 'B',
                 name: 'Set ${index + 1} ${exercise.superset?.name ?? ''}',
                 set: partner,
+                underPerSide: exercise.perSide,
                 onChanged: onChanged,
                 onRemove: () {
                   exercise.sets[index].partner = null;
@@ -4719,6 +4733,7 @@ class _WorkoutSetRow extends StatelessWidget {
     required this.onChanged,
     required this.onRemove,
     this.perSide = false,
+    this.underPerSide = false,
     this.repsHint,
   });
 
@@ -4731,6 +4746,10 @@ class _WorkoutSetRow extends StatelessWidget {
 
   /// Two columns, left and right, instead of one weight and reps.
   final bool perSide;
+
+  /// A superset row under per-side sets: no Previous column, so its weight
+  /// and reps line up with the per-side rows' edges.
+  final bool underPerSide;
 
   /// The routine's target reps, shown until the user types their own.
   final String? repsHint;
@@ -4877,18 +4896,22 @@ class _WorkoutSetRow extends StatelessWidget {
     return Row(
       key: const ValueKey('together'),
       children: [
-        SizedBox(
-          width: 70,
-          child: Text(
-            set.previous == null
-                ? '—'
-                : '${units.liftNumber(set.previous!.weightLbs)} × ${set.previous!.reps}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: _muted, fontSize: 12),
+        if (underPerSide)
+          _number(32)
+        else ...[
+          SizedBox(
+            width: 70,
+            child: Text(
+              set.previous == null
+                  ? '—'
+                  : '${units.liftNumber(set.previous!.weightLbs)} × ${set.previous!.reps}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
           ),
-        ),
-        _number(38),
+          _number(38),
+        ],
         _field(
           label: '$name weight, ${units.liftLabel}',
           value: set.lbs,
@@ -4903,7 +4926,7 @@ class _WorkoutSetRow extends StatelessWidget {
           hint: repsHint,
           onValue: (value) => set.reps = value,
         ),
-        _remove(44),
+        _remove(underPerSide ? 40 : 44),
       ],
     );
   }

@@ -83,9 +83,15 @@ void main() {
           'n': 'Bench Press',
           'c': 'Chest',
           'o': [
-            {'g': 'Angle', 'v': ['Flat', ' Incline ', 3]},
+            {
+              'g': 'Angle',
+              'v': ['Flat', ' Incline ', 3],
+            },
             {'g': 'Grip', 'v': []},
-            {'g': 7, 'v': ['x']},
+            {
+              'g': 7,
+              'v': ['x'],
+            },
           ],
         },
         {'n': 'Plank', 'c': 'Core'},
@@ -98,12 +104,25 @@ void main() {
   });
 
   test('options round-trip through the logged name', () {
+    bool known(String name) => const {
+      'benchpress',
+      'plank',
+      'romaniandeadlift',
+      'romaniandeadliftrdl',
+    }.contains(exerciseNameKey(name));
+    ({String base, List<String> options}) split(String name) =>
+        splitExerciseOptions(name, isExercise: known);
+
     final name = exerciseWithOptions('Bench Press', ['Incline', 'Pause']);
     expect(name, 'Bench Press (Incline, Pause)');
-    expect(splitExerciseOptions(name).base, 'Bench Press');
-    expect(splitExerciseOptions(name).options, ['Incline', 'Pause']);
+    expect(split(name).base, 'Bench Press');
+    expect(split(name).options, ['Incline', 'Pause']);
     expect(exerciseWithOptions('Plank', const []), 'Plank');
-    expect(splitExerciseOptions('Plank').options, isEmpty);
+    expect(split('Plank').options, isEmpty);
+    // A custom exercise named with brackets is itself, not options.
+    expect(split('Romanian Deadlift (RDL)').base, 'Romanian Deadlift (RDL)');
+    // An old catalog name whose base isn't an exercise stays whole.
+    expect(split('Cable hip abduction (leg behind body)').options, isEmpty);
   });
 
   test('a custom option cannot break the option list', () {

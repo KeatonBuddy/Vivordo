@@ -5,7 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
-import 'package:vivordo_health/src/utils/exercise_catalog.dart';
+import 'package:vivordo_health/src/services/exercise_catalog_service.dart';
 import 'package:vivordo_health/src/utils/personal_best.dart';
 
 /// One side of a set logged per side (single arm or single leg).
@@ -1025,7 +1025,7 @@ class WorkoutService {
         .doc(user.uid)
         .collection('custom_exercises')
         .get();
-    return snapshot.docs
+    final custom = snapshot.docs
         .map((document) {
           final data = document.data();
           final name = (data['name'] as String? ?? '').trim();
@@ -1037,6 +1037,8 @@ class WorkoutService {
         })
         .where((exercise) => exercise.name.isNotEmpty)
         .toList(growable: false);
+    ExerciseCatalogService.rememberCustom(custom.map((e) => e.name));
+    return custom;
   }
 
   /// The options this user has added to the exercise [base] beyond its
@@ -1049,9 +1051,8 @@ class WorkoutService {
         .collection('users')
         .doc(user.uid)
         .get();
-    final saved = (doc.data()?['exerciseOptions'] as Map?)?[exerciseNameKey(
-      base,
-    )];
+    final saved =
+        (doc.data()?['exerciseOptions'] as Map?)?[exerciseNameKey(base)];
     return saved is List ? saved.whereType<String>().toList() : const [];
   }
 
@@ -1059,13 +1060,10 @@ class WorkoutService {
   static Future<void> saveExerciseOption(String base, String option) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .update({
-          FieldPath(['exerciseOptions', exerciseNameKey(base)]):
-              FieldValue.arrayUnion([option]),
-        });
+    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+      FieldPath(['exerciseOptions', exerciseNameKey(base)]):
+          FieldValue.arrayUnion([option]),
+    });
   }
 
   static Future<void> saveCustomExercise({
@@ -1078,6 +1076,7 @@ class WorkoutService {
     }
     final cleanName = name.trim();
     if (cleanName.isEmpty) throw ArgumentError('Exercise name is required.');
+    ExerciseCatalogService.rememberCustom([cleanName]);
     final cleanCategory = category.trim().isEmpty ? 'Other' : category.trim();
     final normalizedName = cleanName.toLowerCase();
     final collection = FirebaseFirestore.instance
@@ -1121,7 +1120,10 @@ class WorkoutService {
     final latest = <String, String>{};
     for (final document in snapshot.docs) {
       for (final exercise in SavedWorkout.fromDocument(document).exercises) {
-        final split = splitExerciseOptions(exercise.name);
+        final split = splitExerciseOptions(
+          exercise.name,
+          isExercise: ExerciseCatalogService.isExercise,
+        );
         final key = exerciseNameKey(split.base);
         // The most recent log wins, even one without options.
         if (!requested.contains(key) || !seen.add(key)) continue;
