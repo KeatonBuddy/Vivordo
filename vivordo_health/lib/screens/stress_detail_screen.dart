@@ -234,6 +234,7 @@ class _StressDetailScreenState extends State<StressDetailScreen> {
         children: [
           _rightNow(today, stressAtTimeOfDay(yesterday, now)),
           const SizedBox(height: 14),
+          if (today.bodyStrain) ...[_bodyStrain(), const SizedBox(height: 14)],
           _todaySoFar(today, usualRange, events),
           if (today.drivers.isNotEmpty) ...[
             const SizedBox(height: 14),
@@ -645,6 +646,53 @@ class _StressDetailScreenState extends State<StressDetailScreen> {
       ),
     ],
   );
+
+  // ── Body under strain ──────────────────────────────────────────────────────
+
+  /// What was measured, never why: no illness wording.
+  Widget _bodyStrain() {
+    final color = _up(context);
+    return _card(
+      padding: const EdgeInsets.all(20),
+      borderColor: color.withValues(alpha: .4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .14),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              CupertinoIcons.waveform_path_ecg,
+              size: 20,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _title('Body under strain'),
+                const SizedBox(height: 3),
+                Text(
+                  'Last night your HRV was well below your usual and your '
+                  'resting heart rate well above it. Keep today gentle.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.vivordoColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   // ── What's moving it ───────────────────────────────────────────────────────
 

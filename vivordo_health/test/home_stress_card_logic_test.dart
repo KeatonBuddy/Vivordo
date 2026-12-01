@@ -3,6 +3,22 @@ import 'package:vivordo_health/src/utils/home_stress_card_logic.dart';
 
 void main() {
   group('home stress card drivers', () {
+    test('body strain leads, with a gentle, non-medical action', () {
+      final drivers = homeStressDrivers([
+        {
+          'name': 'Body under strain',
+          'contribution': 0.0,
+          'key': 'body_strain',
+        },
+        {'name': 'HRV (latest reading)', 'contribution': 20.0},
+      ]);
+      expect(drivers.first.type, HomeStressDriverType.bodyStrain);
+      expect(drivers.first.label, 'Body under strain');
+      final action = homeStressAction(score: 72, drivers: drivers, steps: 8000);
+      expect(action, contains('far off your usual'));
+      expect(action.toLowerCase(), isNot(contains('sick')));
+    });
+
     test('parses and labels backend driver maps', () {
       final drivers = homeStressDrivers([
         {'name': 'sleep_duration', 'direction': 'better'},

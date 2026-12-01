@@ -76,6 +76,7 @@ class StressDay {
     this.legacyDrivers = const [],
     this.moodLabel,
     this.moodAt,
+    this.bodyStrain = false,
     this.sleepHours,
     this.steps,
   });
@@ -97,6 +98,10 @@ class StressDay {
   final List<StressSignal> legacyDrivers;
   final String? moodLabel;
   final DateTime? moodAt;
+
+  /// Last night's HRV far under its usual and resting HR far over it
+  /// (`stress.body_strain`, from the BaaS): shown, never scored.
+  final bool bodyStrain;
   final double? sleepHours;
   final int? steps;
 
@@ -155,6 +160,7 @@ class StressDay {
             ),
       ],
       moodLabel: mood?['label']?.toString(),
+      bodyStrain: stress?['body_strain'] == true,
       moodAt: _date(mood?['checkInAt']),
       sleepHours: _num((data['sleep'] as Map?)?['avg']),
       steps: _num((data['steps'] as Map?)?['sum'])?.round(),

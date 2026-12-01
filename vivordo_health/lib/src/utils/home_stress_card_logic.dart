@@ -5,6 +5,7 @@ enum HomeStressDriverType {
   activity,
   mood,
   calendar,
+  bodyStrain,
   other,
 }
 
@@ -101,6 +102,10 @@ String homeStressAction({
   required int steps,
 }) {
   final types = drivers.map((driver) => driver.type).toSet();
+  if (types.contains(HomeStressDriverType.bodyStrain)) {
+    return 'Your HRV and resting heart rate are far off your usual. '
+        'Keep today gentle.';
+  }
   if (types.contains(HomeStressDriverType.sleep)) {
     final sleep = drivers.firstWhere(
       (driver) => driver.type == HomeStressDriverType.sleep,
@@ -148,6 +153,10 @@ double? _firstNumber(Map item, List<String> keys) {
 
 HomeStressDriverType _driverType(String name) {
   final normalized = name.toLowerCase().replaceAll('_', ' ');
+  // The BaaS's body-strain flag (HRV far down and resting HR far up).
+  if (normalized.contains('body under strain') || normalized == 'body strain') {
+    return HomeStressDriverType.bodyStrain;
+  }
   if (normalized.contains('calendar')) return HomeStressDriverType.calendar;
   if (normalized.contains('sleep')) return HomeStressDriverType.sleep;
   if (normalized.contains('hrv') ||
@@ -217,6 +226,8 @@ String _driverLabel(
       return _title(name);
     case HomeStressDriverType.calendar:
       return 'Calendar load';
+    case HomeStressDriverType.bodyStrain:
+      return 'Body under strain';
   }
 }
 

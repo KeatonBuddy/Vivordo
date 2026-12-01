@@ -464,6 +464,7 @@ class StressScoreService {
     'heart_rate',
     'heart_rate_scan',
     'hrv',
+    'hrv_rmssd',
     'resting_heart_rate',
     'sleep',
     'steps',
@@ -641,6 +642,17 @@ class StressScoreService {
           unit: 'ms',
         );
       }
+
+      // WHOOP's and Fitbit's overnight RMSSD: a different measure from
+      // Health's SDNN, so the BaaS keeps it on its own baseline.
+      _addPointSample(
+        samples,
+        day['hrv_rmssd'] as Map?,
+        metricType: 'hrv_rmssd',
+        date: date,
+        timeUtc: '06:00',
+        unit: 'ms',
+      );
 
       if (!covered(date, 'resting_heart_rate')) {
         _addPointSample(
@@ -919,6 +931,7 @@ class StressScoreService {
             'algorithm_version': lean?['algorithm_version'],
             'justification': lean?['justification'],
             'top_drivers': lean?['top_drivers'],
+            'body_strain': lean?['body_strain'] == true,
             // Every signal of the latest reading, measured or not, for the
             // detail screen's "What's moving it" and "Signals today". The
             // BaaS notes are left out: they are developer text (z-scores).

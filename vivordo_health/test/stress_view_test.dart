@@ -5,6 +5,27 @@ void main() {
   final today = DateTime(2026, 10, 7);
   String time(DateTime t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
 
+  test('body strain is read from the record and is never a scored driver', () {
+    final day = StressDay.fromDoc(today, {
+      'stress': {
+        'current': 72,
+        'body_strain': true,
+        'top_drivers': [
+          {'name': 'Body under strain', 'contribution': 0.0},
+          {'name': 'HRV (latest reading)', 'contribution': 20.0},
+        ],
+      },
+    });
+    expect(day.bodyStrain, isTrue);
+    expect(day.drivers.map((d) => d.label), ['HRV']);
+    expect(
+      StressDay.fromDoc(today, {
+        'stress': {'current': 50},
+      }).bodyStrain,
+      isFalse,
+    );
+  });
+
   test('a record with signals keeps measured and missing ones', () {
     final day = StressDay.fromDoc(today, {
       'stress': {

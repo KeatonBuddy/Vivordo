@@ -611,6 +611,10 @@ class _HomeStressCardState extends State<HomeStressCard>
         CupertinoIcons.calendar,
         const Color(0xFF9B8CFF),
       ),
+      HomeStressDriverType.bodyStrain => (
+        CupertinoIcons.waveform_path_ecg,
+        const Color(0xFFFF6BAE),
+      ),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
