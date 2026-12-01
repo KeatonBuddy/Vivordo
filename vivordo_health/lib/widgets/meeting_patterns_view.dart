@@ -14,6 +14,15 @@ import 'body_reaction_view.dart';
 ({String tag, IconData icon, Color accent, Color fg, Color bg}) patternStyle(
   MeetingPattern p,
 ) {
+  if (p.direction == PatternDirection.steady) {
+    return (
+      tag: 'Heart rate usually steady',
+      icon: CupertinoIcons.heart,
+      accent: const Color(0xFF7F77DD),
+      fg: const Color(0xFF3C3489),
+      bg: const Color(0xFFEEEDFE),
+    );
+  }
   final s = bodyReactionStyle(
     p.high ? BodyReactionLevel.high : BodyReactionLevel.calm,
   )!;
@@ -109,7 +118,11 @@ Future<void> showMeetingPatternSheet(
                         height:
                             4 + 60 * (e.liftBpm / e.usual * 100).abs() / top,
                         decoration: BoxDecoration(
-                          color: (e.liftBpm > 0) == pattern.high
+                          // The times that went the pattern's way.
+                          color:
+                              (pattern.direction == PatternDirection.steady
+                                  ? e.liftBpm.abs() <= 5
+                                  : (e.liftBpm > 0) == pattern.high)
                               ? style.accent.withValues(alpha: .7)
                               : colors.border,
                           borderRadius: BorderRadius.circular(3),

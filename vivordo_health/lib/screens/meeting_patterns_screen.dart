@@ -55,7 +55,7 @@ class _MeetingPatternsScreenState extends State<MeetingPatternsScreen> {
                 'measured.',
                 style: secondary(),
               ),
-              if (p.learning) ...[
+              if (p.learning && p.steady.isEmpty) ...[
                 const SizedBox(height: 18),
                 _Card(
                   child: Column(
@@ -105,6 +105,10 @@ class _MeetingPatternsScreenState extends State<MeetingPatternsScreen> {
               if (p.calm.isNotEmpty) ...[
                 section('Keep it lowest'),
                 _Card(child: _PatternList(p.calm)),
+              ],
+              if (p.steady.isNotEmpty) ...[
+                section('Heart rate close to your usual'),
+                _Card(child: _PatternList(p.steady)),
               ],
               section('Heavy calendar days'),
               _Card(child: _HeavyDaysView(data.heavy)),

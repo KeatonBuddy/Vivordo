@@ -49,6 +49,30 @@ void main() {
     expect(meetingPatternsFrom(small).bySeries, isEmpty);
   });
 
+  test('close to your usual is steady, only on the patterns screen', () {
+    final steady = [
+      for (final lift in <double>[1, -2, 2, 0, -1, 4, -3, 1])
+        reaction(series: 's', category: 'routine', guests: 0, lift: lift),
+    ];
+    final result = meetingPatternsFrom(steady);
+    // "Routine events" is the same 8, so only the series shows.
+    expect(result.steady.single.label, startsWith('A repeating event'));
+    expect(result.steady.single.countLabel, '8 of 8 times');
+    expect(result.bySeries, isEmpty);
+    expect(result.learning, isTrue);
+    final oneOffs = [
+      for (final r in steady)
+        reaction(category: 'routine', guests: 0, lift: r.liftBpm),
+    ];
+    expect(meetingPatternsFrom(oneOffs).steady.single.label, 'Routine events');
+    // Swinging both ways isn't steady, even with a median near usual.
+    final swinging = [
+      for (final lift in <double>[9, -8, 0, 10, -9, 1])
+        reaction(series: 's', lift: lift),
+    ];
+    expect(meetingPatternsFrom(swinging).steady, isEmpty);
+  });
+
   test('kinds need 8 events; calm needs 3 bpm under and 70% agreeing', () {
     final focus = [
       for (var i = 0; i < 8; i++)

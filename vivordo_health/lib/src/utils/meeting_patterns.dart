@@ -64,7 +64,8 @@ class MeetingReaction {
   ];
 }
 
-enum PatternDirection { high, calm }
+/// Steady: enough measured times and heart rate close to your usual.
+enum PatternDirection { high, calm, steady }
 
 /// A group of events with a consistent reaction.
 class MeetingPattern {
@@ -120,6 +121,7 @@ class MeetingPatterns {
     required this.measured,
     required this.high,
     required this.calm,
+    this.steady = const [],
     required this.bySeries,
   });
 
@@ -137,7 +139,12 @@ class MeetingPatterns {
   final List<MeetingPattern> high;
   final List<MeetingPattern> calm;
 
-  /// Every repeating series with a pattern, for My Day's and Home's tags.
+  /// Up to 3 with heart rate close to your usual, most measured first.
+  /// Only for the patterns screen: tags and Home show up or lower.
+  final List<MeetingPattern> steady;
+
+  /// Every repeating series that runs up or lower, for My Day's and Home's
+  /// tags.
   final Map<String, MeetingPattern> bySeries;
 
   bool get learning => high.isEmpty && calm.isEmpty;
@@ -152,6 +159,8 @@ const _minSeries = 4;
 const _minKind = 8;
 const _highBpm = 5.0;
 const _calmBpm = -3.0;
+const _steadyBpm = 3.0;
+const _steadyEach = 5.0;
 const _agreeShare = .7;
 const _shown = 3;
 
@@ -186,7 +195,7 @@ double _median(List<double> values) {
 
 /// A pattern for [events] when they're enough and consistent; else null.
 /// High: median +5 bpm or more and 70% above your usual. Calm: median −3 or
-/// less and 70% below.
+/// less and 70% below. Steady: median within 3 and 70% within 5.
 MeetingPattern? _patternFor(
   String id,
   String label,
@@ -198,10 +207,13 @@ MeetingPattern? _patternFor(
   final percent = _median([for (final e in events) e.liftBpm / e.usual * 100]);
   final up = events.where((e) => e.liftBpm > 0).length;
   final down = events.where((e) => e.liftBpm < 0).length;
+  final near = events.where((e) => e.liftBpm.abs() <= _steadyEach).length;
   final direction = lift >= _highBpm && up >= events.length * _agreeShare
       ? PatternDirection.high
       : lift <= _calmBpm && down >= events.length * _agreeShare
       ? PatternDirection.calm
+      : lift.abs() < _steadyBpm && near >= events.length * _agreeShare
+      ? PatternDirection.steady
       : null;
   if (direction == null) return null;
   return MeetingPattern(
@@ -210,7 +222,11 @@ MeetingPattern? _patternFor(
     isSeries: isSeries,
     direction: direction,
     count: events.length,
-    agreeing: direction == PatternDirection.high ? up : down,
+    agreeing: switch (direction) {
+      PatternDirection.high => up,
+      PatternDirection.calm => down,
+      PatternDirection.steady => near,
+    },
     liftBpm: lift,
     liftPercent: percent,
     events: [...events]..sort((a, b) => a.day.compareTo(b.day)),
@@ -257,18 +273,22 @@ MeetingPatterns meetingPatternsFrom(List<MeetingReaction> reactions) {
       (kinds[id] ??= (label, [])).$2.add(r);
     }
   }
-  final bySeries = <String, MeetingPattern>{
+  final seriesPatterns = [
     for (final e in series.entries)
-      e.key: ?_patternFor(e.key, seriesDescription(e.value), true, e.value),
-  };
+      ?_patternFor(e.key, seriesDescription(e.value), true, e.value),
+  ];
   final all = [
-    ...bySeries.values,
+    ...seriesPatterns,
     for (final e in kinds.entries)
       ?_patternFor(e.key, e.value.$1, false, e.value.$2),
   ];
   List<MeetingPattern> pick(PatternDirection direction) {
     final ranked = all.where((p) => p.direction == direction).toList()
-      ..sort((a, b) => b.liftBpm.abs().compareTo(a.liftBpm.abs()));
+      ..sort(
+        (a, b) => direction == PatternDirection.steady
+            ? b.count.compareTo(a.count)
+            : b.liftBpm.abs().compareTo(a.liftBpm.abs()),
+      );
     final shown = <MeetingPattern>[];
     for (final p in ranked) {
       if (shown.length == _shown) break;
@@ -292,7 +312,11 @@ MeetingPatterns meetingPatternsFrom(List<MeetingReaction> reactions) {
     measured: reactions.length,
     high: pick(PatternDirection.high),
     calm: pick(PatternDirection.calm),
-    bySeries: bySeries,
+    steady: pick(PatternDirection.steady),
+    bySeries: {
+      for (final p in seriesPatterns)
+        if (p.direction != PatternDirection.steady) p.id: p,
+    },
   );
 }
 
