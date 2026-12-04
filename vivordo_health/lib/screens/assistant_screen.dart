@@ -131,6 +131,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
   List<PandaQuestion> _questions = const [];
   int _question = 0;
   final _answers = <String, String>{};
+
+  /// Typing the check-in answer after tapping "Something else".
+  bool _typingAnswer = false;
+  final _typedAnswer = TextEditingController();
   bool _spikeMarked = false;
 
   final _runningActions = <String>{};
@@ -158,6 +162,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _sub?.cancel();
     _speech.cancel();
     _input.dispose();
+    _typedAnswer.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -661,6 +666,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _answers[question.prompt] = answer ?? 'skipped';
       _question++;
+      _typingAnswer = false;
+      _typedAnswer.clear();
     });
     if (_question < _questions.length) return;
     final answered = {
@@ -678,6 +685,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
     } catch (e) {
       debugPrint('[Assistant] saving check-in failed: $e');
     }
+  }
+
+  void _answerTyped() {
+    final text = _typedAnswer.text.trim();
+    if (text.isNotEmpty) _answer(text);
   }
 
   // ── Building the thread ───────────────────────────────────────────────────
@@ -1147,7 +1159,33 @@ class _AssistantScreenState extends State<AssistantScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        SuggestionChips(suggestions: question.options, onTap: _answer),
+        if (_typingAnswer)
+          TextField(
+            controller: _typedAnswer,
+            autofocus: true,
+            maxLength: 200,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _answerTyped(),
+            decoration: InputDecoration(
+              hintText: 'What was going on?',
+              suffixIcon: IconButton(
+                tooltip: 'Save answer',
+                onPressed: _typedAnswer.text.trim().isEmpty
+                    ? null
+                    : _answerTyped,
+                icon: const Icon(CupertinoIcons.arrow_up_circle_fill),
+              ),
+            ),
+          )
+        else
+          SuggestionChips(
+            suggestions: question.options,
+            onTap: (option) => PandaPrompts.isSomethingElse(option)
+                ? setState(() => _typingAnswer = true)
+                : _answer(option),
+          ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(

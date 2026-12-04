@@ -434,6 +434,15 @@ class PandaPrompts {
   static bool _isEscapeHatch(String key) =>
       key.contains('something else') || key.contains('other');
 
+  /// True for a check-in chip that means "none of these, let me say", which
+  /// opens a box to type the answer instead of saving the chip's words.
+  static bool isSomethingElse(String option) {
+    final key = _optionKey(option);
+    return key.startsWith('something else') ||
+        key == 'other' ||
+        key.startsWith('other ');
+  }
+
   /// Strips the time component from an ISO timestamp, leaving the date only.
   static String _dateOnly(String? iso) {
     if (iso == null || iso.isEmpty) return '';
