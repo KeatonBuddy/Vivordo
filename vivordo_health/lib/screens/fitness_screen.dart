@@ -2656,6 +2656,49 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
     );
   }
 
+  /// When the workout ended: now, or, when Finish comes long after the last
+  /// set (left running), just after that set if the user agrees. Null when
+  /// they cancel to keep going.
+  Future<DateTime?> _confirmWorkoutEnd() async {
+    final now = DateTime.now();
+    DateTime? lastSet;
+    for (final set in exercises.expand(
+      (exercise) => exercise.sets.expand((set) => set.rows),
+    )) {
+      final at = set.loggedAt;
+      if (at != null && (lastSet == null || at.isAfter(lastSet))) lastSet = at;
+    }
+    final trimmed = forgottenWorkoutEnd(lastSet, now);
+    if (trimmed == null || !trimmed.isAfter(startedAt)) return now;
+    final time = DateFormat.jm();
+    final choice = await showDialog<DateTime>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AppleAlert(
+        title: 'End the workout at ${time.format(trimmed)}?',
+        message:
+            'Your last set was at ${time.format(lastSet!)}. Ending now would '
+            'log ${workoutLengthLabel(now.difference(startedAt).inSeconds)}.',
+        buttons: [
+          AppleAlertButton(
+            'End at ${time.format(trimmed)}',
+            bold: true,
+            onPressed: () => Navigator.pop(dialogContext, trimmed),
+          ),
+          AppleAlertButton(
+            'Keep ${workoutLengthLabel(now.difference(startedAt).inSeconds)}',
+            onPressed: () => Navigator.pop(dialogContext, now),
+          ),
+          AppleAlertButton(
+            'Cancel',
+            onPressed: () => Navigator.pop(dialogContext),
+          ),
+        ],
+      ),
+    );
+    return choice;
+  }
+
   Future<void> _finishWorkout() async {
     final units = context.read<ThemeController>().units;
     if (exercises.isEmpty) {
@@ -2816,11 +2859,15 @@ class _ActiveWorkoutScreenState extends State<ActiveWorkoutScreen> {
       return;
     }
 
+    final end = await _confirmWorkoutEnd();
+    if (end == null || !mounted) return;
+
     setState(() => saving = true);
     try {
       final saved = await WorkoutService.save(
         startedAt: startedAt,
-        durationSeconds: seconds,
+        durationSeconds: end.difference(startedAt).inSeconds,
+        completedAt: end,
         exercises: records,
         shareToCircle: draft.shareToCircle,
       );

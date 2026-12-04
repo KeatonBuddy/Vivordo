@@ -195,4 +195,72 @@ void main() {
     );
     expect(text, contains('Give the trained areas time to recover'));
   });
+
+  group('forgotten workouts', () {
+    final lastSet = DateTime(2026, 11, 30, 7, 2);
+
+    test('Finish 30+ minutes after the last set ends it 5 minutes later', () {
+      expect(
+        forgottenWorkoutEnd(lastSet, lastSet.add(const Duration(minutes: 29))),
+        isNull,
+      );
+      expect(
+        forgottenWorkoutEnd(lastSet, lastSet.add(const Duration(hours: 3))),
+        DateTime(2026, 11, 30, 7, 7),
+      );
+      expect(forgottenWorkoutEnd(null, lastSet), isNull);
+    });
+
+    test('lengths read as minutes, then hours', () {
+      expect(workoutLengthLabel(45 * 60), '45 min');
+      expect(workoutLengthLabel(2 * 3600), '2 h');
+      expect(workoutLengthLabel(4 * 3600 + 12 * 60), '4 h 12 min');
+    });
+
+    testWidgets('Edit time ends at the last set and shows the new length', (
+      tester,
+    ) async {
+      final start = DateTime(2026, 11, 30, 6);
+      await _pumpSummary(
+        tester,
+        SavedWorkout(
+          id: 'long',
+          startedAt: start,
+          completedAt: DateTime(2026, 11, 30, 10, 12),
+          durationSeconds: (4 * 3600) + 12 * 60,
+          exerciseCount: 1,
+          setCount: 2,
+          exercises: [
+            WorkoutExerciseRecord(
+              name: 'Bench press',
+              category: 'Chest',
+              sets: [
+                WorkoutSetRecord(weightLbs: 135, reps: 10, loggedAt: start),
+                WorkoutSetRecord(weightLbs: 135, reps: 8, loggedAt: lastSet),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(find.byTooltip('Workout actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit time'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('4 h 12 min'), findsOneWidget);
+      await tester.tap(find.textContaining('End at last set (7:07'));
+      await tester.pump();
+
+      expect(
+        find.text(
+          '1 h 7 min, was 4 h 12 min. Activity minutes, Effort and training '
+          'load update to match.',
+        ),
+        findsOneWidget,
+      );
+      // Already ends there.
+      expect(find.textContaining('End at last set'), findsNothing);
+    });
+  });
 }

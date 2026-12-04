@@ -4,7 +4,12 @@ import '../widgets/ios_pull_down_menu.dart';
 import '../widgets/workout_ai_insight.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoDatePicker,
+        CupertinoIcons,
+        CupertinoTheme,
+        CupertinoThemeData;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -97,6 +102,7 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
   }
 
   Future<void> _loadHeartRate() async {
+    final shown = workout;
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null) return;
@@ -129,7 +135,8 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
         end: _end,
         age: age,
       );
-      if (loaded == null || !mounted) return;
+      // The time was edited while this loaded.
+      if (loaded == null || !mounted || !identical(shown, workout)) return;
       setState(() {
         heartRate = loaded;
         exerciseSpans = workoutExerciseSpans(
@@ -177,6 +184,7 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
               tooltip: 'Workout actions',
               onSelected: (action) => switch (action) {
                 _WorkoutSummaryAction.rename => _renameWorkout(),
+                _WorkoutSummaryAction.editTime => _editTime(),
                 _WorkoutSummaryAction.delete => _deleteWorkout(context),
               },
               actions: const [
@@ -184,6 +192,11 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
                   value: _WorkoutSummaryAction.rename,
                   label: 'Rename workout',
                   icon: CupertinoIcons.pencil,
+                ),
+                IosMenuAction(
+                  value: _WorkoutSummaryAction.editTime,
+                  label: 'Edit time',
+                  icon: CupertinoIcons.clock,
                 ),
                 IosMenuAction(
                   value: _WorkoutSummaryAction.delete,
@@ -345,6 +358,53 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
     }
   }
 
+  Future<void> _editTime() async {
+    final picked = await showAppleSheet<(DateTime, DateTime)>(
+      context,
+      builder: (_) => _EditTimeSheet(
+        start: _start,
+        end: _end,
+        lastSetAt: workout.lastSetAt,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final (start, end) = picked;
+    final previous = workout;
+    _showTime(workout.withTime(start, end));
+    try {
+      final synced = await WorkoutService.updateTime(
+        workout.id,
+        startedAt: start,
+        completedAt: end,
+      );
+      if (!synced && mounted) {
+        showToast(
+          context,
+          "Time changed. It'll sync when you're online.",
+          kind: ToastKind.offline,
+        );
+      }
+    } catch (error) {
+      debugPrint('Could not change the workout time: $error');
+      if (!mounted) return;
+      _showTime(previous);
+      showToast(
+        context,
+        "Couldn't change the time. Try again.",
+        kind: ToastKind.error,
+      );
+    }
+  }
+
+  void _showTime(SavedWorkout updated) {
+    setState(() {
+      workout = updated;
+      heartRate = null;
+      exerciseSpans = null;
+    });
+    _loadHeartRate();
+  }
+
   Future<void> _deleteWorkout(BuildContext context) async {
     final confirmed = await confirmAction(
       context,
@@ -379,7 +439,7 @@ class _WorkoutSummaryScreenState extends State<WorkoutSummaryScreen> {
   }
 }
 
-enum _WorkoutSummaryAction { rename, delete }
+enum _WorkoutSummaryAction { rename, editTime, delete }
 
 class _WorkoutHeader extends StatelessWidget {
   const _WorkoutHeader({
@@ -2106,3 +2166,115 @@ String _exerciseDifferenceLabel(WorkoutExerciseRecord exercise, Units units) {
 
 /// The user's Settings → Units, rebuilding when they change.
 Units _units(BuildContext context) => context.watch<ThemeController>().units;
+
+/// Started and Ended rows that open a wheel in place, like Calendar.
+class _EditTimeSheet extends StatefulWidget {
+  const _EditTimeSheet({
+    required this.start,
+    required this.end,
+    required this.lastSetAt,
+  });
+
+  final DateTime start;
+  final DateTime end;
+  final DateTime? lastSetAt;
+
+  @override
+  State<_EditTimeSheet> createState() => _EditTimeSheetState();
+}
+
+enum _TimeField { start, end }
+
+class _EditTimeSheetState extends State<_EditTimeSheet> {
+  late DateTime start = widget.start;
+  late DateTime end = widget.end;
+  _TimeField? open;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final tint = appleTint(context);
+    final atLastSet = widget.lastSetAt?.add(restAfterLastSet);
+    final changed = start != widget.start || end != widget.end;
+    final valid = end.isAfter(start) && !end.isAfter(now);
+    final oldLength = workoutLengthLabel(
+      widget.end.difference(widget.start).inSeconds,
+    );
+    final footer = !end.isAfter(start)
+        ? 'The end has to be after the start.'
+        : end.isAfter(now)
+        ? "The end can't be in the future."
+        : changed
+        ? '${workoutLengthLabel(end.difference(start).inSeconds)}, was '
+              '$oldLength. Activity minutes, Effort and training load update '
+              'to match.'
+        : oldLength;
+
+    Widget row(String label, _TimeField field, DateTime value) => AppleFormRow(
+      label: label,
+      trailing: Text(
+        DateFormat.MMMd().add_jm().format(value),
+        style: TextStyle(
+          fontSize: 17,
+          color: open == field ? tint : context.vivordoColors.textSecondary,
+        ),
+      ),
+      onTap: () => setState(() => open = open == field ? null : field),
+    );
+
+    Widget wheel(_TimeField field, DateTime value) => SizedBox(
+      height: 200,
+      child: CupertinoTheme(
+        data: CupertinoThemeData(
+          brightness: Theme.of(context).brightness,
+          primaryColor: tint,
+        ),
+        child: CupertinoDatePicker(
+          key: ValueKey(field),
+          initialDateTime: value,
+          maximumDate: now.isAfter(value) ? now : value,
+          use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+          onDateTimeChanged: (picked) => setState(() {
+            if (field == _TimeField.start) {
+              start = picked;
+            } else {
+              end = picked;
+            }
+          }),
+        ),
+      ),
+    );
+
+    return AppleFormSheet(
+      title: 'Edit time',
+      doneLabel: 'Save',
+      onDone: changed && valid
+          ? () => Navigator.pop(context, (start, end))
+          : null,
+      children: [
+        AppleFormGroup(
+          footer: footer,
+          children: [
+            row('Started', _TimeField.start, start),
+            if (open == _TimeField.start) wheel(_TimeField.start, start),
+            row('Ended', _TimeField.end, end),
+            if (open == _TimeField.end) wheel(_TimeField.end, end),
+          ],
+        ),
+        if (atLastSet != null && atLastSet.isAfter(start) && atLastSet != end)
+          AppleFormGroup(
+            children: [
+              AppleFormRow(
+                label: 'End at last set (${DateFormat.jm().format(atLastSet)})',
+                onTap: () => setState(() {
+                  end = atLastSet;
+                  // The wheel doesn't follow outside changes.
+                  if (open == _TimeField.end) open = null;
+                }),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}

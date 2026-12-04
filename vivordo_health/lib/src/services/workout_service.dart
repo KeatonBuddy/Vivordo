@@ -311,6 +311,27 @@ class SavedWorkout {
   String? get displayCategory =>
       activityCategory ?? primaryCardioOrSportExercise?.category;
 
+  /// This workout started at [start] and ended at [end] (Edit time).
+  SavedWorkout withTime(DateTime start, DateTime end) => SavedWorkout(
+    id: id,
+    completedAt: end,
+    durationSeconds: end.difference(start).inSeconds,
+    exercises: exercises,
+    exerciseCount: exerciseCount,
+    setCount: setCount,
+    startedAt: start,
+    activityName: activityName,
+    activityCategory: activityCategory,
+    customName: customName,
+  );
+
+  /// When the last set was logged (its reps first typed), drops and superset
+  /// rows included; null when no set has a time.
+  DateTime? get lastSetAt => latestLoggedAt([
+    for (final exercise in exercises)
+      for (final set in exercise.sets) ...[set, ...set.drops],
+  ]);
+
   SavedWorkout withCustomName(String? name) => SavedWorkout(
     id: id,
     completedAt: completedAt,
@@ -504,6 +525,39 @@ Map<String, dynamic> exerciseTimeWithAppMinutes(
     'unit': 'min',
     'dimension': 'activity',
   };
+}
+
+/// Finishing this long after the last set means the workout was left running.
+const forgottenWorkoutGap = Duration(minutes: 30);
+
+/// A rest after the last set, so ending there doesn't cut the workout short.
+const restAfterLastSet = Duration(minutes: 5);
+
+/// A workout's length for prompts: "4 h 12 min", "45 min".
+String workoutLengthLabel(int seconds) {
+  final minutes = (seconds / 60).round();
+  if (minutes < 60) return '$minutes min';
+  final rest = minutes % 60;
+  return rest == 0 ? '${minutes ~/ 60} h' : '${minutes ~/ 60} h $rest min';
+}
+
+/// The latest [WorkoutSetRecord.loggedAt] of [sets], or null.
+DateTime? latestLoggedAt(Iterable<WorkoutSetRecord> sets) {
+  DateTime? latest;
+  for (final set in sets) {
+    final at = set.loggedAt;
+    if (at != null && (latest == null || at.isAfter(latest))) latest = at;
+  }
+  return latest;
+}
+
+/// Where a workout finished at [finishedAt] probably really ended: a rest
+/// after [lastSetAt], when Finish came [forgottenWorkoutGap] or more after
+/// it. Null when it looks like it ended on time.
+DateTime? forgottenWorkoutEnd(DateTime? lastSetAt, DateTime finishedAt) {
+  if (lastSetAt == null) return null;
+  if (finishedAt.difference(lastSetAt) < forgottenWorkoutGap) return null;
+  return lastSetAt.add(restAfterLastSet);
 }
 
 /// [exerciseTimeWithAppMinutes] as increments: no read first, so it works
@@ -1252,6 +1306,68 @@ class WorkoutService {
         },
         SetOptions(merge: true),
       );
+    }
+    return syncedOrQueued(batch.commit());
+  }
+
+  /// Changes when the workout [workoutId] started and ended (Edit time): its
+  /// length, its activity minutes (moved to the new day if it changed) and
+  /// its Circle post. Effort and Capacity recompute from these writes.
+  /// Returns whether it reached the server (false: queued offline).
+  static Future<bool> updateTime(
+    String workoutId, {
+    required DateTime startedAt,
+    required DateTime completedAt,
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Sign in before editing a workout.');
+    final seconds = completedAt.difference(startedAt).inSeconds;
+    if (seconds <= 0) throw ArgumentError('The end must be after the start.');
+    final db = FirebaseFirestore.instance;
+    final userReference = db.collection('users').doc(user.uid);
+    final workoutReference = userReference
+        .collection('workouts')
+        .doc(workoutId);
+    // Read from the phone's copy when offline (it was just on screen).
+    final data = (await _readOrNull(workoutReference))?.data();
+    final oldDay = data?['exerciseGoalDay'] as String?;
+    final oldMinutes = (data?['exerciseGoalMinutes'] as num?)?.toInt() ?? 0;
+    final newDay = localDayKey(completedAt);
+    final newMinutes = (seconds / 60).ceil();
+
+    final batch = db.batch()
+      ..update(workoutReference, {
+        'startedAt': Timestamp.fromDate(startedAt),
+        'completedAt': Timestamp.fromDate(completedAt),
+        'durationSeconds': seconds,
+        'durationMinutes': seconds / 60,
+        'exerciseGoalDay': newDay,
+        'exerciseGoalMinutes': newMinutes,
+      });
+    void addMinutes(String day, int minutes) {
+      if (minutes == 0) return;
+      batch.set(
+        userReference.collection('metrics_daily').doc(day),
+        {
+          'exercise_time': exerciseTimeIncrement(minutes),
+          'date': day,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    if (oldDay == newDay) {
+      addMinutes(newDay, newMinutes - oldMinutes);
+    } else {
+      if (oldDay != null) addMinutes(oldDay, -oldMinutes);
+      addMinutes(newDay, newMinutes);
+    }
+    if (data?['shareToCircle'] == true) {
+      batch.update(userReference.collection('circle_activity').doc(workoutId), {
+        'minutes': newMinutes,
+        'day': Timestamp.fromDate(completedAt),
+      });
     }
     return syncedOrQueued(batch.commit());
   }
