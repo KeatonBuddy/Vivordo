@@ -60,10 +60,10 @@ import 'package:vivordo_health/widgets/home_circle_preview.dart';
 import 'package:vivordo_health/src/services/home_widget_service.dart';
 import 'package:vivordo_health/src/services/calendar_cognitive_load_service.dart';
 import 'package:vivordo_health/src/utils/score_breakdown.dart';
-import 'package:vivordo_health/widgets/daily_brief_card.dart'
-    show BriefTone, briefEnergyState;
+import 'package:vivordo_health/widgets/daily_brief_card.dart' show BriefTone;
 import 'package:vivordo_health/widgets/score_breakdown_sheet.dart';
 import 'package:vivordo_health/widgets/score_history.dart';
+import 'capacity_screen.dart';
 import 'circle_screen.dart';
 import 'heart_rate_detail_screen.dart';
 import 'sleep_detail_screen.dart';
@@ -276,6 +276,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           bool evening,
           DateTime now,
           DateTime wrapUp,
+          List<BreakdownRow> Function() spent,
+          List<BreakdownRow> Function() ahead,
         })?
       >(null);
   final _prioritySnapshot = OwnedStreamSnapshot<List<DailyPriority>>();
@@ -1617,6 +1619,93 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Home's hero: today's Capacity as it stands, from the server's morning
   /// score and the plan Your day last priced ([_planNow]); the morning's
   /// alone until that plan has loaded.
+  /// This morning's Capacity, what's left of it now and the rest of the
+  /// day's steps down, for the Capacity card and its screen.
+  ({
+    ServerCapacity? capacity,
+    CapacityLeft? live,
+    List<({DateTime at, double left})> path,
+  })
+  _capacityNow() {
+    final days = _scoreDays.value.data;
+    final capacity = days == null
+        ? null
+        : serverCapacityFor(days, localDayKey(DateTime.now()));
+    final plan = _planNow.value;
+    final live = capacity == null || plan == null
+        ? null
+        : capacityLeft(
+            morning: capacity.score,
+            effortSoFar: plan.effortSoFar,
+            // Nothing is booked once the day has ended.
+            demand: plan.evening ? 0 : plan.day.demand,
+          );
+    return (
+      capacity: capacity,
+      live: live,
+      path: live == null
+          ? const []
+          : capacityLeftPath(
+              day: plan!.day,
+              live: live,
+              now: plan.now,
+              wrapUp: plan.wrapUp,
+            ),
+    );
+  }
+
+  /// The Capacity screen, kept live while it's open: before today's score
+  /// it says what it's waiting for, over the earlier mornings.
+  void _openCapacity() =>
+      Navigator.of(context).push(_capacityRoute(context, _capacityPage()));
+
+  /// Home's card grows into the screen (its backdrop, ring and headline
+  /// fly as Heroes) over a page that fades in empty; the screen draws its
+  /// details in once the card has settled.
+  static Route<void> _capacityRoute(BuildContext context, Widget page) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return PageRouteBuilder<void>(
+      transitionDuration: Duration(milliseconds: still ? 0 : 460),
+      reverseTransitionDuration: Duration(milliseconds: still ? 0 : 360),
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0, .45, curve: Curves.easeOut),
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _capacityPage() => ListenableBuilder(
+    listenable: Listenable.merge([_scoreDays, _planNow]),
+    builder: (context, _) {
+      final now = _capacityNow();
+      final plan = _planNow.value;
+      final capacity = now.capacity;
+      return CapacityScreen(
+        capacity: capacity,
+        live: now.live,
+        path: now.path,
+        evening: plan?.evening ?? false,
+        spent: plan?.spent() ?? const [],
+        ahead: plan == null || plan.evening ? const [] : plan.ahead(),
+        showNumbers: context.select<ThemeController, bool>(
+          (c) => c.showScoreNumbers,
+        ),
+        onInfoTap: _showCapacityInfo,
+        history:
+            capacityMornings(
+              _scoreDays.value.data ?? const {},
+              localDayKey(DateTime.now()),
+            ).isNotEmpty
+            ? capacityHistory(capacity)
+            : null,
+      );
+    },
+  );
+
   Widget _buildCapacityCard({
     required double? sleepHours,
     required bool sleepIsWhoop,
@@ -1627,45 +1716,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     builder: (context, _) {
       final days = _scoreDays.value.data;
       final todayKey = localDayKey(DateTime.now());
-      final capacity = days == null ? null : serverCapacityFor(days, todayKey);
       final plan = _planNow.value;
-      final live = capacity == null || plan == null
-          ? null
-          : capacityLeft(
-              morning: capacity.score,
-              effortSoFar: plan.effortSoFar,
-              // Nothing is booked once the day has ended.
-              demand: plan.evening ? 0 : plan.day.demand,
-            );
+      final (:capacity, :live, :path) = _capacityNow();
       return Selector<ThemeController, bool>(
         selector: (_, c) => c.showScoreNumbers,
         builder: (context, showNumbers, _) => GestureDetector(
           key: widget.rightNowKey,
           behavior: HitTestBehavior.opaque,
-          onTap: capacity == null
-              ? _showCapacityInfo
-              : () => showCapacityBreakdown(
-                  context,
-                  capacity,
-                  showNumbers
-                      ? null
-                      : briefEnergyState(
-                          capacity: capacity.score,
-                          usual: capacity.usual?.round(),
-                          recovering: capacity.bigDay != null,
-                        ),
-                ),
+          onTap: _openCapacity,
           child: HomeCapacityCard(
             capacity: capacity,
             live: live,
-            path: live == null
-                ? const []
-                : capacityLeftPath(
-                    day: plan!.day,
-                    live: live,
-                    now: plan.now,
-                    wrapUp: plan.wrapUp,
-                  ),
+            path: path,
             mornings: capacityMornings(days ?? const {}, todayKey),
             loading: !_scoreDays.value.hasData && !_scoreDays.value.hasError,
             evening: plan?.evening ?? false,
@@ -1986,20 +2048,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The whole day as My Day prices it (open untimed priorities included),
     // for the Capacity card.
     final wrapUpAt = today.add(Duration(minutes: effortContext.wrapUpMinutes));
+    final untimedOpen = [
+      for (final p in priorities)
+        if (!p.completed &&
+            (p.isAllDay ||
+                p.sourceStart == null ||
+                !DateUtils.isSameDay(p.sourceStart, today)))
+          p.planning['effort'],
+    ];
     final plan = buildDayEffort(
       now: now,
       from: today,
       until: tomorrow,
       wrapUp: wrapUpAt,
       items: items,
-      untimedOpen: [
-        for (final p in priorities)
-          if (!p.completed &&
-              (p.isAllDay ||
-                  p.sourceStart == null ||
-                  !DateUtils.isSameDay(p.sourceStart, today)))
-            p.planning['effort'],
-      ],
+      untimedOpen: untimedOpen,
     );
     final planNow = (
       day: plan,
@@ -2007,6 +2070,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       evening: plan.aheadMinutes == 0 && !now.isBefore(wrapUpAt),
       now: now,
       wrapUp: wrapUpAt,
+      // For the Capacity screen, worked out when it opens: what took
+      // Effort so far, and what's still booked (the rows of [plan]).
+      spent: () => [
+        ...effortBreakdown(
+          now: now,
+          from: from,
+          until: until,
+          wrapUp: wrapUpAt,
+          items: items,
+          untimedDone: untimedDone,
+          physical: physical,
+        ).mental,
+        if (physical > 0)
+          BreakdownRow('Workouts and exercise', 'Activity', points: physical),
+      ],
+      ahead: () => demandBreakdown(
+        now: now,
+        from: today,
+        until: tomorrow,
+        wrapUp: wrapUpAt,
+        items: items,
+        untimedOpen: untimedOpen,
+      ).rows,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _planNow.value = planNow;

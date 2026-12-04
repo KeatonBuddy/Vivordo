@@ -29,6 +29,87 @@ String capacityStartedLine(int morning, double? usual) {
             '${diff > 0 ? 'above' : 'below'} your usual';
 }
 
+/// The Capacity purple, top left to bottom right (stops 0, .58, 1).
+List<Color> capacityGradient(bool light) => light
+    ? const [Color(0xFF8D78F4), Color(0xFF7664DC), Color(0xFF6054BE)]
+    : const [Color(0xFF4327EC), Color(0xFF282078), Color(0xFF181445)];
+
+/// Shared between Home's card and the Capacity screen, so the card grows
+/// into the screen: the ring and the headline travel with it.
+const capacityRingHero = 'capacity-ring';
+const capacityHeadlineHero = 'capacity-headline';
+
+/// A [Hero] that flies in a straight line and keeps its text style.
+Widget capacityHero(String tag, Widget child) => Hero(
+  tag: tag,
+  createRectTween: (begin, end) => RectTween(begin: begin, end: end),
+  // Both ways it's the screen's version that flies: it scales with its
+  // box, where the card's is a fixed size.
+  flightShuttleBuilder: (_, _, direction, from, to) =>
+      ((direction == HeroFlightDirection.push ? to : from).widget as Hero)
+          .child,
+  child: Material(type: MaterialType.transparency, child: child),
+);
+
+/// The Capacity purple behind [child]: Home's rounded card ([card]) or the
+/// top of the Capacity screen, morphing from one to the other in flight.
+class CapacityBackdrop extends StatelessWidget {
+  const CapacityBackdrop({super.key, required this.card, required this.child});
+
+  final bool card;
+  final Widget child;
+
+  /// [t]: 0 is the card, 1 the screen.
+  static Widget _box(BuildContext context, double t) {
+    final light = Theme.of(context).brightness == Brightness.light;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.lerp(Alignment.topLeft, Alignment.topCenter, t)!,
+          end: Alignment.lerp(
+            Alignment.bottomRight,
+            Alignment.bottomCenter,
+            t,
+          )!,
+          colors: capacityGradient(light),
+          stops: const [0, 0.58, 1],
+        ),
+        borderRadius: BorderRadius.lerp(
+          BorderRadius.circular(20),
+          const BorderRadius.vertical(bottom: Radius.circular(28)),
+          t,
+        ),
+        border: t == 0
+            ? Border.all(
+                color: light
+                    ? const Color(0xFFA99AF7)
+                    : const Color(0xFF6253EF),
+              )
+            : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: Hero(
+          tag: 'capacity-backdrop',
+          createRectTween: (begin, end) => RectTween(begin: begin, end: end),
+          flightShuttleBuilder: (context, animation, _, _, _) =>
+              AnimatedBuilder(
+                animation: animation,
+                builder: (context, _) => _box(context, animation.value),
+              ),
+          child: _box(context, card ? 0 : 1),
+        ),
+      ),
+      child,
+    ],
+  );
+}
+
 /// Home's hero: what's left of today's Capacity, what shaped it, and last
 /// night's sleep, heart rate and steps. The arrow opens the rest of the day
 /// (how it steps down as the plan happens) and the last week's mornings.
@@ -88,64 +169,47 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
 
   @override
   Widget build(BuildContext context) {
-    final light = Theme.of(context).brightness == Brightness.light;
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: light
-                ? const [
-                    Color(0xFF8D78F4),
-                    Color(0xFF7664DC),
-                    Color(0xFF6054BE),
-                  ]
-                : const [
-                    Color(0xFF4327EC),
-                    Color(0xFF282078),
-                    Color(0xFF181445),
+      child: CapacityBackdrop(
+        card: true,
+        child: Container(
+          width: double.infinity,
+          // The header's 44 pt targets take 10 pt from the padding above.
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _header(),
+              Row(
+                children: [
+                  if (widget.showNumbers) ...[
+                    _ring(),
+                    const SizedBox(width: 14),
                   ],
-            stops: const [0, 0.58, 1],
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: light ? const Color(0xFFA99AF7) : const Color(0xFF6253EF),
-          ),
-        ),
-        // The header's 44 pt targets take 10 pt from the padding above.
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _header(),
-            Row(
-              children: [
-                if (widget.showNumbers) ...[_ring(), const SizedBox(width: 14)],
-                Expanded(child: _summary()),
-              ],
-            ),
-            if (_shaped case final shaped when shaped.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (final s in shaped) _chip(s)],
+                  Expanded(child: _summary()),
+                ],
               ),
+              if (_shaped case final shaped when shaped.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [for (final s in shaped) _chip(s)],
+                ),
+              ],
+              AnimatedSize(
+                duration: _duration(320),
+                curve: Curves.easeInOutCubic,
+                alignment: Alignment.topCenter,
+                child: _open && _canExpand
+                    ? _details()
+                    : const SizedBox(width: double.infinity),
+              ),
+              const SizedBox(height: 12),
+              KeyedSubtree(key: widget.vitalsKey, child: _vitals()),
             ],
-            AnimatedSize(
-              duration: _duration(320),
-              curve: Curves.easeInOutCubic,
-              alignment: Alignment.topCenter,
-              child: _open && _canExpand
-                  ? _details()
-                  : const SizedBox(width: double.infinity),
-            ),
-            const SizedBox(height: 12),
-            KeyedSubtree(key: widget.vitalsKey, child: _vitals()),
-          ],
+          ),
         ),
       ),
     );
@@ -224,43 +288,46 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
     final morning = live?.morning ?? widget.capacity?.score;
     Widget ring(double left) => SizedBox.square(
       dimension: 84,
-      child: CustomPaint(
-        painter: CapacityRingPainter(
-          morning: (morning ?? 0).toDouble(),
-          left: left,
-          booked: live?.booked ?? 0,
-        ),
-        child: Padding(
-          // Keeps the text inside the ring at large text sizes.
-          padding: const EdgeInsets.all(14),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: widget.loading && morning == null
-                ? const CupertinoActivityIndicator(color: Colors.white)
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        morning == null ? '--' : '${left.round()}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          height: 1,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: [FontFeature.tabularFigures()],
+      child: capacityHero(
+        capacityRingHero,
+        CustomPaint(
+          painter: CapacityRingPainter(
+            morning: (morning ?? 0).toDouble(),
+            left: left,
+            booked: live?.booked ?? 0,
+          ),
+          child: Padding(
+            // Keeps the text inside the ring at large text sizes.
+            padding: const EdgeInsets.all(14),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: widget.loading && morning == null
+                  ? const CupertinoActivityIndicator(color: Colors.white)
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          morning == null ? '--' : '${left.round()}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        live == null ? 'today' : 'left',
-                        style: const TextStyle(
-                          color: _label,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                        const SizedBox(height: 3),
+                        Text(
+                          live == null ? 'today' : 'left',
+                          style: const TextStyle(
+                            color: _label,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+            ),
           ),
         ),
       ),
@@ -314,13 +381,16 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          headline,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
+        capacityHero(
+          capacityHeadlineHero,
+          Text(
+            headline,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
           ),
         ),
         const SizedBox(height: 3),
@@ -380,7 +450,7 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
                         height: 64,
                         width: double.infinity,
                         child: CustomPaint(
-                          painter: _DayCurvePainter(
+                          painter: CapacityDayCurvePainter(
                             live: live,
                             path: widget.path,
                             progress: progress,
@@ -543,13 +613,16 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
 /// Today's Capacity from this morning to tonight: a line down to now for
 /// what's been spent, then a paler step at each hour still booked, ending
 /// at what's free by tonight.
-class _DayCurvePainter extends CustomPainter {
-  const _DayCurvePainter({
+class CapacityDayCurvePainter extends CustomPainter {
+  const CapacityDayCurvePainter({
     required this.live,
     required this.path,
     required this.progress,
+    this.color = Colors.white,
   });
 
+  /// White on the Capacity purple; the brand colour on a plain card.
+  final Color color;
   final CapacityLeft live;
   final List<({DateTime at, double left})> path;
   final double progress;
@@ -578,7 +651,7 @@ class _DayCurvePainter extends CustomPainter {
         (1 - (v.clamp(floor, top) - floor) / (top - floor)) * (size.height - 8);
     canvas.clipRect(Rect.fromLTWH(0, 0, size.width * progress, size.height));
     Paint line(double alpha) => Paint()
-      ..color = Colors.white.withValues(alpha: alpha)
+      ..color = color.withValues(alpha: alpha)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round
@@ -586,7 +659,7 @@ class _DayCurvePainter extends CustomPainter {
     canvas.drawLine(
       Offset(0, size.height - 1),
       Offset(size.width, size.height - 1),
-      Paint()..color = Colors.white.withValues(alpha: .18),
+      Paint()..color = color.withValues(alpha: .18),
     );
     final here = Offset(x(now), y(live.left));
     canvas.drawLine(Offset(0, y(live.morning.toDouble())), here, line(1));
@@ -601,10 +674,13 @@ class _DayCurvePainter extends CustomPainter {
     // Untimed priorities have no hour: they come off by the end of the day.
     ahead.lineTo(size.width, y(end));
     canvas.drawPath(ahead, line(.5));
-    canvas.drawCircle(here, 4.5, Paint()..color = Colors.white);
+    canvas.drawCircle(here, 4.5, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_DayCurvePainter old) =>
-      old.progress != progress || old.live != live || old.path != path;
+  bool shouldRepaint(CapacityDayCurvePainter old) =>
+      old.progress != progress ||
+      old.live != live ||
+      old.path != path ||
+      old.color != color;
 }

@@ -1224,13 +1224,13 @@ class CapacityRingPainter extends CustomPainter {
     required this.morning,
     required this.left,
     required this.booked,
+    this.stroke = 7,
   });
 
-  final double morning, left, booked;
+  final double morning, left, booked, stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 7.0;
     final rect = (Offset.zero & size).deflate(stroke / 2);
     Paint arc(Color color) => Paint()
       ..color = color
@@ -1267,5 +1267,8 @@ class CapacityRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CapacityRingPainter old) =>
-      old.morning != morning || old.left != left || old.booked != booked;
+      old.morning != morning ||
+      old.left != left ||
+      old.booked != booked ||
+      old.stroke != stroke;
 }

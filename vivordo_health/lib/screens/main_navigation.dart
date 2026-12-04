@@ -102,6 +102,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     (_) => GlobalKey<NavigatorState>(),
   );
   late final List<_ContentNavigatorObserver> _tabObservers;
+
+  /// Lets Hero transitions fly inside each tab (Home's Capacity card).
+  final _tabHeroes = List.generate(5, (_) => HeroController());
   // One per tab so tapping the open tab scrolls only that tab to the top.
   final List<ScrollController> _tabScrollControllers = List.generate(
     5,
@@ -923,7 +926,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   data: tabTheme,
                   child: Navigator(
                     key: _tabNavigatorKeys[index],
-                    observers: [_tabObservers[index]],
+                    observers: [_tabObservers[index], _tabHeroes[index]],
                     pages: [
                       MaterialPage<void>(
                         name: 'tab-$index',

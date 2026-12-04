@@ -113,7 +113,7 @@ Future<void> showScoreBreakdown(
                             ),
                           ),
                         for (final row in ordered(section.rows))
-                          _BreakdownRowView(
+                          BreakdownRowView(
                             row: row,
                             signed: signed,
                             whole: whole[row],
@@ -244,8 +244,9 @@ class _StateChip extends StatelessWidget {
   }
 }
 
-class _BreakdownRowView extends StatelessWidget {
-  const _BreakdownRowView({
+class BreakdownRowView extends StatelessWidget {
+  const BreakdownRowView({
+    super.key,
     required this.row,
     required this.signed,
     this.whole,
