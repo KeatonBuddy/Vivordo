@@ -330,164 +330,115 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   late final Map<String, List<TourStep>> _tourScripts = {
     'home': [
       const TourStep(
-        "Hi, I'm Vivordo AI. Let me show you around Home. It takes about "
-        'thirty seconds.',
+        'Welcome to Vivordo',
+        "I'm Vivordo AI. Let me show you how your day works here. It takes "
+            'about twenty seconds.',
       ),
       TourStep(
-        'This is your Capacity: how much you have left to give today. It '
-        'drops as the day takes effort, and the arrow opens the rest of '
-        'the day.',
+        'Your Capacity',
+        "What you have to give today. It starts from last night's sleep "
+            'and recovery, and goes down as the day takes effort.',
         target: _homeRightNowKey,
       ),
       TourStep(
-        "Last night's sleep, your latest heart rate and today's steps. Tap "
-        'any of them for more.',
-        target: _homeVitalsKey,
-      ),
-      TourStep(
-        'Your Day reads your calendar against your energy and shows where '
-        'the day will push you. Open My Day for the full plan.',
+        'Your day',
+        'What today has taken so far, against your usual. Under it, last '
+            "night's sleep and the line it shapes: your energy through the "
+            'day.',
         target: _homeYourDayKey,
       ),
       TourStep(
-        'Circle is your friends. Share progress, cheer each other on and '
-        'take on challenges together.',
+        'Circle',
+        "Your friends' activities and invites land here. Tap a heart to "
+            'cheer someone on.',
         target: _homeCircleKey,
       ),
       TourStep(
-        'Worth knowing is the small things I notice in your sleep, heart '
-        'rate and schedule. They change as the day goes on.',
+        'Worth knowing',
+        'The few things I think deserve your attention right now. They '
+            'change through the day.',
         target: _homeInsightsKey,
       ),
       TourStep(
-        'Everything else lives down here: My Day, Scan, Fitness and Metrics.',
-        target: _navBarKey,
-      ),
-      TourStep(
-        "And I'm right here. I'll leave notes as I spot things, and you can "
-        'ask me anything.',
+        'Ask me anything',
+        'I live down here, ask me about anything you need.',
         target: _chatLayerKey,
         // The layer spans the screen; the button is its right end.
         crop: (layer) =>
             Rect.fromLTWH(layer.right - 64, layer.bottom - 64, 64, 64),
-        pose: RobotPose.celebrate,
       ),
     ],
     // Order follows the page top to bottom: My Day is a lazy list, so a
     // section scrolled far off screen has no widget to point at.
     'my_day': [
-      const TourStep(
-        'This is My Day: your calendar and priorities, planned around your '
-        'energy.',
-      ),
       TourStep(
-        'The book is your journal, and the calendar opens the month view.',
-        target: _myDayActionsKey,
-      ),
-      TourStep(
-        "Your daily brief: how today has gone, and tomorrow's Demand "
-        'against your Capacity.',
+        'Your daily brief',
+        "Today against your Capacity, and tomorrow's plan. I rewrite it as "
+            'your day changes.',
         target: _myDayBriefKey,
       ),
       TourStep(
-        "Now is what's happening at the moment, and what's up next.",
-        target: _myDayNowKey,
-      ),
-      TourStep(
-        'Priorities are the few things you want done today. Add one and '
-        'plan it into a slot.',
+        'Priorities',
+        "The few things you want done today. Plan one, and I'll find it a "
+            'free slot.',
         target: _myDayPrioritiesKey,
       ),
       TourStep(
-        "Today's timeline lays out your events. The plus adds one straight "
-        'to your calendar.',
+        'Your timeline',
+        'Your events, hour by hour. Tap the plus to add one.',
         target: _myDayTimelineKey,
-      ),
-      TourStep(
-        "Tomorrow's preview shows what's already planned, so you can "
-        'lighten it the evening before.',
-        target: _myDayTomorrowKey,
-        pose: RobotPose.celebrate,
       ),
     ],
     'scan': [
       const TourStep(
-        'This is the Scan. Fifteen seconds with a fingertip on the camera '
-        'gives me your heart rate.',
+        'A quick heart check',
+        'Fifteen seconds with a fingertip on the camera gives me your '
+            'heart rate.',
       ),
       TourStep(
-        'The question mark replays the fingertip tutorial whenever you need '
-        'it.',
-        target: _scanHelpKey,
-      ),
-      TourStep(
-        'Tap Start Scan, cover the rear camera and flash with your '
-        "fingertip, and hold still until it's done.",
+        'Start a scan',
+        'Tap Start Scan, cover the camera and flash with your fingertip, '
+            'and hold still.',
         target: _scanStartKey,
-      ),
-      TourStep(
-        'How it works walks through the four steps, and the tips below help '
-        'you get a clean reading.',
-        target: _scanHowKey,
-        pose: RobotPose.celebrate,
       ),
     ],
     'fitness': [
-      const TourStep(
-        'This is Fitness: your activity, workouts and body in one place.',
-      ),
       TourStep(
-        'Your workout streak, and the target icon sets your activity and '
-        'strength goals.',
-        target: _fitnessActionsKey,
-      ),
-      TourStep(
-        "Today's rings: steps, calories and exercise minutes against your "
-        'goals. Tap them for the month.',
+        "Today's rings",
+        'Steps, calories and exercise minutes against your goals. Tap for '
+            'the detail.',
         target: _fitnessRingsKey,
       ),
       TourStep(
-        "Start a workout with a live timer, or log something you've already "
-        'done.',
+        'Start or log',
+        "Start a workout and I'll track it live, or log something you "
+            'already did.',
         target: _fitnessButtonsKey,
       ),
       TourStep(
-        'This week counts your workouts and active days, alongside your '
-        'strength goals.',
+        'This week',
+        "Your active days, and the sets you've done against your goal for "
+            'each muscle.',
         target: _fitnessWeekKey,
       ),
       TourStep(
-        "Recent is everything you've logged. See all opens the full history.",
-        target: _fitnessRecentKey,
-      ),
-      TourStep(
-        'Body keeps your weight, BMI and body fat up to date.',
+        'Your body',
+        'Your weight, BMI and body fat. Tap to open your personal profile '
+            'and keep it up to date.',
         target: _fitnessBodyKey,
-        pose: RobotPose.celebrate,
       ),
     ],
     'metrics': [
-      const TourStep(
-        'This is Metrics: every measurement I track, with a detail screen '
-        'behind each one.',
-      ),
       TourStep(
-        'Customize picks which metrics show here and in what order.',
-        target: _metricsCustomizeKey,
-      ),
-      TourStep(
-        'Physical Health sums up the last four weeks of activity, strength, '
-        'cardio fitness and sleep. Tap it for the breakdown.',
+        'Physical Health',
+        'The last four weeks of activity, strength, cardio fitness and '
+            'sleep, in one score.',
         target: _metricsPhysicalKey,
       ),
       TourStep(
-        'Key metrics are your trends at a glance. Tap any tile to go deeper.',
+        'Key metrics',
+        'Tap any tile to go deeper. Customize picks which ones show.',
         target: _metricsKeyMetricsKey,
-      ),
-      TourStep(
-        'Insights compare your sleep, energy and effort over the week.',
-        target: _metricsInsightsKey,
-        pose: RobotPose.celebrate,
       ),
     ],
   };
@@ -1213,7 +1164,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                         _tourScripts[_tourScreen]![step].target ==
                         _chatLayerKey,
                   ),
-                  home: _chatLayerKey,
                 ),
               ),
             // Propped like a tent, the app is a glance screen, not tabs.

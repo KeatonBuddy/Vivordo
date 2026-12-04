@@ -11,8 +11,8 @@ void main() {
     expect(needsTour({'home': kTourVersion}, 'fitness'), isTrue);
   });
 
-  testWidgets('steps switch tabs, type out, and finish', (tester) async {
-    // Each step waits two frames before measuring, then types for a while.
+  testWidgets('steps switch tabs and finish', (tester) async {
+    // Each step waits two frames before measuring, then the card moves.
     Future<void> settle() async {
       for (var i = 0; i < 3; i++) {
         await tester.pump();
@@ -38,8 +38,8 @@ void main() {
               Positioned.fill(
                 child: AppTour(
                   steps: [
-                    const TourStep('Hello there.'),
-                    TourStep('Look here.', tab: 2, target: target),
+                    const TourStep('Hello', 'Hello there.'),
+                    TourStep('Here', 'Look here.', tab: 2, target: target),
                   ],
                   onSelectTab: tabs.add,
                   onFinished: () => finished = true,
@@ -52,10 +52,10 @@ void main() {
     );
     await settle();
     expect(find.text('Hello there.'), findsOneWidget);
-    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Step 1 of 2'), findsOneWidget);
     expect(tabs, isEmpty);
 
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.text('Continue'));
     await settle();
     expect(tabs, [2]);
     expect(find.text('Look here.'), findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
               const Center(child: Text('Behind the tour')),
               Positioned.fill(
                 child: AppTour(
-                  steps: const [TourStep('Your day starts here.')],
+                  steps: const [TourStep('Your day', 'Your day starts here.')],
                   onSelectTab: (_) {},
                   onFinished: () {},
                 ),
@@ -89,11 +89,11 @@ void main() {
         ),
       ),
     );
-    // Two frames to measure, then typing starts.
+    // Two frames to measure, then the card fades in.
     for (var i = 0; i < 3; i++) {
       await tester.pump();
     }
-    // The full line from the first frame, not the half typed so far.
+    await tester.pump(const Duration(seconds: 1));
     expect(
       find.bySemanticsLabel(RegExp(r'Your day starts here\.')),
       findsOneWidget,
