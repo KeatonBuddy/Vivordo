@@ -3868,6 +3868,7 @@ Widget workoutExerciseCardForTesting({
   required Map<String, dynamic> initialExercise,
   required ValueNotifier<({double? km, bool loading})> distance,
   required ValueChanged<Map<String, dynamic>> onChanged,
+  ValueChanged<WorkoutExerciseCatalogItem>? onVariantChanged,
 }) {
   final exercise = _WorkoutExercise.fromJson(initialExercise);
   return _WorkoutExerciseCard(
@@ -3876,6 +3877,7 @@ Widget workoutExerciseCardForTesting({
     distanceDisplay: distance,
     onChanged: () => onChanged(exercise.toJson()),
     onRemove: () {},
+    onVariantChanged: onVariantChanged,
   );
 }
 
@@ -4189,36 +4191,53 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
       if (!selected.contains(option)) toggle(option);
     }
 
-    Widget chip(String option, StateSetter setSheetState) => ChoiceChip(
-      label: Text(option),
-      selected: selected.contains(option),
-      onSelected: (_) {
-        HapticFeedback.selectionClick();
-        setSheetState(() => toggle(option));
-      },
-      selectedColor: _purple,
-      labelStyle: TextStyle(
-        color: selected.contains(option) ? Colors.white : _muted,
-        fontWeight: FontWeight.w700,
-      ),
-      showCheckmark: false,
-    );
+    final tint = appleTint(context);
+    final colors = context.vivordoColors;
 
-    Widget chips(Iterable<String> options, StateSetter setSheetState) =>
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final o in options) chip(o, setSheetState)],
+    // One row per group, like Repeat on an event: the choice on the right,
+    // a pull-down with a checkmark to change it.
+    Widget groupRow(ExerciseOptionGroup group, StateSetter setSheetState) {
+      final choice = group.options.where(selected.contains).firstOrNull;
+      return IosPullDownMenu<String>(
+        tooltip: group.name,
+        onSelected: (option) {
+          HapticFeedback.selectionClick();
+          setSheetState(() {
+            if (option.isEmpty) {
+              selected.removeAll(group.options);
+            } else if (!selected.contains(option)) {
+              toggle(option);
+            }
+          });
+        },
+        actions: [
+          IosMenuAction(value: '', label: 'None', checked: choice == null),
+          for (final option in group.options)
+            IosMenuAction(
+              value: option,
+              label: option,
+              checked: option == choice,
+            ),
+        ],
+        // No onTap: the tap belongs to the menu button.
+        child: AppleFormRow(
+          label: group.name,
+          value: choice ?? 'None',
+          trailing: Icon(
+            CupertinoIcons.chevron_up_chevron_down,
+            size: 15,
+            color: colors.textSecondary.withValues(alpha: .6),
           ),
-        );
+        ),
+      );
+    }
 
     final chosen = await showAppleSheet<String>(
       context,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
           setSheet = setSheetState;
+          final logsAs = 'Logs as ${compose()}.';
           return AppleFormSheet(
             title: base,
             onDone: () {
@@ -4226,32 +4245,39 @@ class _WorkoutExerciseCardState extends State<_WorkoutExerciseCard> {
               Navigator.pop(sheetContext, compose());
             },
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: Text(
-                  'Logs as ${compose()}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: context.vivordoColors.textSecondary,
-                  ),
-                ),
-              ),
-              for (final group in presets)
+              if (presets.isNotEmpty)
                 AppleFormGroup(
-                  header: group.name,
-                  children: [chips(group.options, setSheetState)],
+                  footer: logsAs,
+                  children: [
+                    for (final group in presets) groupRow(group, setSheetState),
+                  ],
                 ),
               AppleFormGroup(
                 header: 'Your options',
+                footer: presets.isEmpty ? logsAs : null,
                 children: [
-                  if (custom.isNotEmpty) chips(custom, setSheetState),
+                  for (final option in custom)
+                    AppleFormRow(
+                      label: option,
+                      trailing: selected.contains(option)
+                          ? Icon(CupertinoIcons.checkmark_alt, color: tint)
+                          : null,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setSheetState(() => toggle(option));
+                      },
+                    ),
                   AppleFormTextRow(
                     controller: controller,
                     placeholder: 'Add an option, e.g. Pause',
                     textCapitalization: TextCapitalization.sentences,
                   ),
                   AppleFormRow(
-                    label: 'Add option',
+                    label: 'Add Option',
+                    leading: Icon(
+                      CupertinoIcons.add_circled_solid,
+                      color: tint,
+                    ),
                     onTap: () => setSheetState(addOption),
                   ),
                 ],
