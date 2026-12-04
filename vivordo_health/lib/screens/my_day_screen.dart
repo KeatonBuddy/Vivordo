@@ -1251,6 +1251,9 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         title: 'My Day',
         threshold: 48,
         child: SafeArea(
+          // With the iPhone Duo's side rail nothing covers the bottom edge, so the
+          // page runs under it like a native list instead of stopping short of it.
+          bottom: !DuoPose.of(context).trailingTabBar,
           child: _buildPage(
             head: [
               Row(

@@ -1224,6 +1224,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         title: 'Home',
         threshold: 60,
         child: SafeArea(
+          // With the iPhone Duo's side rail nothing covers the bottom edge, so the
+          // page runs under it like a native list instead of stopping short of it.
+          bottom: !DuoPose.of(context).trailingTabBar,
           child: _buildPage(
             _buildSections(
               sleepNights: sleepNights,

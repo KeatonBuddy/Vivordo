@@ -468,6 +468,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: 'Metrics',
         threshold: 48,
         child: SafeArea(
+          // With the iPhone Duo's side rail nothing covers the bottom edge, so the
+          // page runs under it like a native list instead of stopping short of it.
+          bottom: !DuoPose.of(context).trailingTabBar,
           child: _buildPanes(
             RefreshIndicator(
               onRefresh: hapticRefresh(
