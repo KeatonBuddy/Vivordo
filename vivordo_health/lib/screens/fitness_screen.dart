@@ -5613,6 +5613,8 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
               // SliverFillRemaining still gives the defaults list a bounded
               // viewport, so its ListView stays lazy over the full catalog.
               child: CustomScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 slivers: [
                   if (customResults.isNotEmpty) ...[
                     const SliverToBoxAdapter(
@@ -5678,6 +5680,8 @@ class _AddExerciseScreenState extends State<_AddExerciseScreen> {
                           ),
                         ),
                         child: ListView.separated(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           itemCount: exercises.length,
                           itemBuilder: (context, index) {
                             return _pickerRow(exercises[index]);

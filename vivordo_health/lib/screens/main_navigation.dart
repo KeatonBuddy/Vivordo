@@ -1041,15 +1041,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                     ),
                   );
                 },
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeRight: rail,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: rail ? railClearance : 0),
-                    child: RepaintBoundary(
-                      child: ScreenInsightScope(
-                        controller: _insights,
-                        child: tabs,
+                // The body's own context: the shell's would hand the
+                // keyboard inset back to the tabs, and every pushed screen's
+                // Scaffold would make room for the keyboard a second time.
+                child: Builder(
+                  builder: (bodyContext) => MediaQuery.removePadding(
+                    context: bodyContext,
+                    removeRight: rail,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: rail ? railClearance : 0),
+                      child: RepaintBoundary(
+                        child: ScreenInsightScope(
+                          controller: _insights,
+                          child: tabs,
+                        ),
                       ),
                     ),
                   ),
