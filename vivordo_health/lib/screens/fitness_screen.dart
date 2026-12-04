@@ -933,9 +933,15 @@ class _HeroStat extends StatelessWidget {
   final Color color;
   final String value, detail;
 
-  // One line: the dot, the value and its goal ("● 0 / 10,000 steps").
+  // One line: the dot, the value and its goal ("● 0 / 10,000 steps"),
+  // kept clear of the dividers between the three.
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: _line(),
+  );
+
+  Widget _line() => Row(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       Container(
