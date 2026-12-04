@@ -47,7 +47,7 @@ struct CapacityComplication: Widget {
         .containerBackground(for: .widget) { Color.clear }
     }
     .configurationDisplayName("Capacity")
-    .description("Today's Capacity, with Demand and Stress.")
+    .description("How much of today's Capacity is left, and what's left by tonight.")
     .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
   }
 }
@@ -64,7 +64,6 @@ struct CapacityComplicationView: View {
     entry.snapshot?.capacityByTonight.map { $0 < 0 ? "Short by \(-$0)" : "\($0) by tonight" }
   }
   private var demand: Int? { entry.snapshot?.demand }
-  private var stress: Int? { entry.snapshot?.stressScore }
 
   var body: some View {
     switch family {
@@ -99,8 +98,10 @@ struct CapacityComplicationView: View {
             .widgetAccentable()
           Text(left == nil ? "Demand \(demand.map(String.init) ?? "–")" : tonight ?? "")
             .font(.caption)
-          Text("Stress \(stress.map(String.init) ?? "–")")
-            .font(.caption)
+          if let morning = entry.snapshot?.capacityMorning, left != nil {
+            Text("Started at \(morning)")
+              .font(.caption)
+          }
         }
         Spacer(minLength: 0)
       }

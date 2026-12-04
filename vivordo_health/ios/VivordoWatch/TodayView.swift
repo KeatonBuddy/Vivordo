@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Today: Stress with the latest heart rate, Capacity and Demand, what's next,
+/// Today: Capacity left, what's left by tonight and Demand, what's next,
 /// as the phone last showed them.
 struct TodayView: View {
   @EnvironmentObject private var store: WatchSnapshotStore
@@ -43,39 +43,29 @@ struct TodayView: View {
 
   private func content(_ s: WatchSnapshot) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      NavigationLink {
-        StressView()
-      } label: {
-        HStack(spacing: 10) {
-          ScoreRing(value: s.stressScore, color: WatchPalette.stress)
-            .frame(width: 64, height: 64)
-          VStack(alignment: .leading, spacing: 2) {
-            Text("Stress").font(.headline)
-            Text(s.latestHeartRate.map { "\($0) bpm" } ?? "No reading yet")
-              .font(.subheadline.weight(.semibold))
-              .foregroundStyle(WatchPalette.stress)
-          }
-          Spacer(minLength: 0)
+      // During the day, what's left of this morning's Capacity; the
+      // morning score until the phone sends a live one.
+      HStack(spacing: 10) {
+        ScoreRing(value: s.capacityLeft ?? s.capacityScore, color: WatchPalette.capacity)
+          .frame(width: 64, height: 64)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Capacity").font(.headline)
+          Text(capacityNote(s))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(WatchPalette.capacity)
+            .lineLimit(2).minimumScaleFactor(0.8)
         }
+        Spacer(minLength: 0)
       }
-      .buttonStyle(.plain)
 
       HStack(spacing: 6) {
-        // During the day, what's left of this morning's Capacity and what's
-        // left by tonight; Demand is the gap between them.
-        if let left = s.capacityLeft, let morning = s.capacityMorning,
-           let tonight = s.capacityByTonight {
-          tile("Capacity", value: left, color: WatchPalette.capacity,
-               note: "left of \(morning)")
+        if let tonight = s.capacityByTonight, s.capacityLeft != nil {
           tile("By tonight", value: tonight,
                color: tonight < 0 ? WatchPalette.short : WatchPalette.demand,
                note: tonight < 0 ? "more than you have" : "if the plan holds")
-        } else {
-          tile("Capacity", value: s.capacityScore, color: WatchPalette.capacity,
-               note: s.capacityScore == nil ? "Not yet today" : s.capacityLabel.capitalized)
-          tile("Demand", value: s.demand, color: WatchPalette.demand,
-               note: s.demandHeadline)
         }
+        tile("Demand", value: s.demand, color: WatchPalette.demand,
+             note: s.demandHeadline)
       }
       .fixedSize(horizontal: false, vertical: true)
 
@@ -130,6 +120,11 @@ struct TodayView: View {
       }
     }
     .scenePadding(.horizontal)
+  }
+
+  private func capacityNote(_ s: WatchSnapshot) -> String {
+    if s.capacityLeft != nil, let morning = s.capacityMorning { return "left of \(morning)" }
+    return s.capacityScore == nil ? "Not yet today" : s.capacityLabel.capitalized
   }
 
   private func row<Destination: View>(

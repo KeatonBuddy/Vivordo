@@ -5,7 +5,6 @@ import WidgetKit
 @main
 struct VivordoLiveActivitiesBundle: WidgetBundle {
   var body: some Widget {
-    StressScoreWidget()
     CapacityWidget()
     FitnessRingWidget()
     CalendarWidget()
@@ -67,7 +66,6 @@ private struct CapacityLeftValue {
 
 private struct VivordoWidgetEntry: TimelineEntry {
   let date: Date
-  let stress: Int
   let capacity: Int
   let capacityDelta: Int
   // "high", "moderate" or "low" (functions/capacity.js), and a note while
@@ -83,7 +81,6 @@ private struct VivordoWidgetEntry: TimelineEntry {
   // False when the app has not published today, so yesterday's numbers and
   // "no reading" zeros are not shown as today's values.
   let hasMetrics: Bool
-  let hasStress: Bool
   let hasCapacity: Bool
   let capacityLeft: CapacityLeftValue?
   let updatedAt: Date?
@@ -93,7 +90,6 @@ private struct VivordoWidgetEntry: TimelineEntry {
     let fresh = defaults.string(forKey: "dashboardMetricsDay") == VivordoCalendarDates.dayKey(for: date)
     return VivordoWidgetEntry(
       date: date,
-      stress: VivordoWidgetData.integer("stressScore", fallback: 0),
       capacity: VivordoWidgetData.integer("capacityScore", fallback: 0),
       capacityDelta: VivordoWidgetData.integer("capacityDelta", fallback: 0),
       capacityLabel: defaults.string(forKey: "capacityLabel") ?? "",
@@ -105,7 +101,6 @@ private struct VivordoWidgetEntry: TimelineEntry {
       exerciseMinutes: VivordoWidgetData.integer("exerciseMinutes", fallback: 0),
       exerciseGoal: max(VivordoWidgetData.integer("exerciseGoal", fallback: 40), 1),
       hasMetrics: fresh,
-      hasStress: fresh && defaults.bool(forKey: "dashboardHasStress"),
       // Capacity arrives on its own (the app listens to the server's score),
       // so it carries its own day.
       hasCapacity: defaults.string(forKey: "capacityDay") == VivordoCalendarDates.dayKey(for: date)
@@ -122,7 +117,6 @@ private struct VivordoWidgetProvider: TimelineProvider {
   func placeholder(in context: Context) -> VivordoWidgetEntry {
     VivordoWidgetEntry(
       date: .now,
-      stress: 34,
       capacity: 81,
       capacityDelta: 6,
       capacityLabel: "high",
@@ -134,7 +128,6 @@ private struct VivordoWidgetProvider: TimelineProvider {
       exerciseMinutes: 28,
       exerciseGoal: 40,
       hasMetrics: true,
-      hasStress: true,
       hasCapacity: true,
       capacityLeft: CapacityLeftValue(left: 41, morning: 72, byTonight: 18),
       updatedAt: .now
@@ -277,17 +270,6 @@ private func vivordoDuration(_ seconds: TimeInterval) -> String {
 }
 
 private extension VivordoWidgetEntry {
-  // Same bands and labels as homeStressLevel in the app.
-  var stressState: (label: String, color: Color)? {
-    guard hasStress else { return nil }
-    switch stress {
-    case ..<30: return ("Low", VivordoWidgetPalette.mint)
-    case ..<60: return ("Moderate", VivordoWidgetPalette.mint)
-    case ..<80: return ("Elevated", VivordoWidgetPalette.amber)
-    default: return ("High", VivordoWidgetPalette.coral)
-    }
-  }
-
   var capacityState: (label: String, color: Color)? {
     guard hasCapacity else { return nil }
     switch capacityLabel {
@@ -351,53 +333,6 @@ private struct ScoreSmallView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .padding(16)
     .accessibilityElement(children: .combine)
-  }
-}
-
-private struct StressScoreWidgetView: View {
-  @Environment(\.widgetFamily) private var family
-  let entry: VivordoWidgetEntry
-
-  private var footnote: String {
-    guard entry.hasStress else { return "Open Vivordo to update" }
-    return entry.stress >= 60 ? "Try a 2-minute reset" : entry.updatedText
-  }
-
-  var body: some View {
-    Group {
-      switch family {
-      case .accessoryCircular:
-        StressGaugeView(entry: entry)
-      case .accessoryInline:
-        Text(entry.stressState.map { "Stress \(entry.stress) · \($0.label)" } ?? "Stress —")
-      default:
-        ScoreSmallView(
-          title: "Stress",
-          score: entry.hasStress ? entry.stress : nil,
-          state: entry.stressState,
-          footnote: footnote
-        )
-      }
-    }
-    .widgetURL(URL(string: "com.vivordo.health://widget/home"))
-  }
-}
-
-private struct StressGaugeView: View {
-  let entry: VivordoWidgetEntry
-
-  var body: some View {
-    Gauge(value: Double(entry.hasStress ? entry.stress : 0), in: 0...100) {
-      // The label sits in the ring's bottom gap, which only fits a glyph.
-      VivordoMark()
-        .fill(.primary)
-        .frame(width: 14, height: 11)
-        .accessibilityLabel("Stress")
-    } currentValueLabel: {
-      Text(entry.hasStress ? "\(entry.stress)" : "—")
-    }
-    .gaugeStyle(.accessoryCircular)
-    .tint(entry.stressState?.color ?? .gray)
   }
 }
 
@@ -925,21 +860,6 @@ private struct CalendarAccessoryView: View {
   }
 }
 
-private struct StressScoreWidget: Widget {
-  let kind = "VivordoStressScore"
-
-  var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: VivordoWidgetProvider()) { entry in
-      StressScoreWidgetView(entry: entry)
-        .containerBackground(for: .widget) { VivordoWidgetBackground() }
-    }
-    .configurationDisplayName("Stress Score")
-    .description("See your latest Vivordo stress score at a glance.")
-    .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryInline])
-    .contentMarginsDisabled()
-  }
-}
-
 private struct CapacityWidget: Widget {
   // Kept from the Wellness widget it replaces, so widgets people already
   // placed switch to Capacity instead of disappearing.
@@ -998,7 +918,7 @@ private struct DayDashboardWidget: Widget {
         .privacySensitive()
     }
     .configurationDisplayName("My Day Overview")
-    .description("Your stress, schedule, activity and priorities, with quick access to mood and workouts.")
+    .description("Your Capacity, schedule, activity and priorities, with quick access to mood and workouts.")
     .supportedFamilies([.systemExtraLargePortrait])
     .contentMarginsDisabled()
   }
@@ -1187,7 +1107,7 @@ private struct DayDashboardView: View {
           .lineLimit(style == .bars ? 2 : 1)
       }
       HStack(spacing: 10) {
-        Link(destination: destination("home")) { tile { stressTile.frame(maxHeight: .infinity, alignment: .top) } }
+        Link(destination: destination("home")) { tile { capacityTile.frame(maxHeight: .infinity, alignment: .top) } }
         Link(destination: destination("myday")) { tile { prioritiesTile.frame(maxHeight: .infinity, alignment: .top) } }
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -1224,22 +1144,28 @@ private struct DayDashboardView: View {
     }
   }
 
-  private var stressTile: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      heading("Stress")
+  /// What's left of this morning's Capacity during the day, the morning
+  /// score before the app has a live one.
+  private var capacityTile: some View {
+    let live = metrics.capacityLeft
+    let value = live?.left ?? (metrics.hasCapacity ? metrics.capacity : nil)
+    return VStack(alignment: .leading, spacing: 6) {
+      heading(live == nil ? "Capacity" : "Capacity left")
       HStack(spacing: 10) {
-        Text(metrics.hasStress ? "\(metrics.stress)" : "—")
+        Text(value.map { "\($0)" } ?? "—")
           .font(.system(size: 34, weight: .semibold, design: .rounded))
-          .foregroundStyle(metrics.hasStress ? .primary : .tertiary)
-        if let state = metrics.stressState {
-          FitnessArc(progress: Double(metrics.stress) / 100, color: state.color, lineWidth: 5)
+          .foregroundStyle(value == nil ? .tertiary : .primary)
+        if let value {
+          FitnessArc(progress: live?.share ?? Double(value) / 100, color: accent, lineWidth: 5)
             .frame(width: 32, height: 32)
         }
       }
-      if let state = metrics.stressState {
+      if let live {
+        vivordoPill((live.tonight, live.tonightColor))
+      } else if let state = metrics.capacityState {
         vivordoPill(state)
       } else {
-        Text("No reading today").font(.caption).foregroundStyle(.secondary)
+        Text("Not yet today").font(.caption).foregroundStyle(.secondary)
       }
     }
   }
