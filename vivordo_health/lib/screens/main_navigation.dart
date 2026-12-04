@@ -334,19 +334,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         'thirty seconds.',
       ),
       TourStep(
-        'This is your stress right now. It updates whenever new information '
-        'comes in, and tapping it opens the full picture.',
+        'This is your Capacity: how much you have left to give today. It '
+        'drops as the day takes effort, and the arrow opens the rest of '
+        'the day.',
         target: _homeRightNowKey,
       ),
       TourStep(
-        "Last night's sleep, your latest heart rate and today's mood. Tap "
+        "Last night's sleep, your latest heart rate and today's steps. Tap "
         'any of them for more.',
         target: _homeVitalsKey,
-      ),
-      TourStep(
-        'Circle is your friends. Share progress, cheer each other on and '
-        'take on challenges together.',
-        target: _homeCircleKey,
       ),
       TourStep(
         'Your Day reads your calendar against your energy and shows where '
@@ -354,8 +350,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         target: _homeYourDayKey,
       ),
       TourStep(
-        'Insights are the small things I notice in your sleep, heart rate '
-        'and schedule. They change as the day goes on.',
+        'Circle is your friends. Share progress, cheer each other on and '
+        'take on challenges together.',
+        target: _homeCircleKey,
+      ),
+      TourStep(
+        'Worth knowing is the small things I notice in your sleep, heart '
+        'rate and schedule. They change as the day goes on.',
         target: _homeInsightsKey,
       ),
       TourStep(
@@ -554,7 +555,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 insightsKey: _homeInsightsKey,
                 isActive: isActive,
                 onScanTap: _openScan,
-                onFitnessTap: () => _selectTab(3),
                 onMyDayTap: () => _selectTab(1),
                 revealStress: revealStress,
               ),

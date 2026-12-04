@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 
 import '../src/utils/score_breakdown.dart';
+import '../src/utils/server_capacity.dart';
+import 'score_history.dart';
 import 'apple_ui.dart';
 import 'daily_brief_card.dart';
 import 'event_type_section.dart';
@@ -390,4 +392,45 @@ class _BreakdownRowView extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Why this morning's Capacity is what it is, against your usual.
+void showCapacityBreakdown(
+  BuildContext context,
+  ServerCapacity server, [
+  BriefState? words,
+]) {
+  final usual = server.usual?.round();
+  final diff = usual == null ? 0 : server.score - usual;
+  showScoreBreakdown(
+    context,
+    kicker: 'Capacity today',
+    score: server.score,
+    words: words,
+    history: ScoreHistory(kind: ScoreHistoryKind.capacity, usual: server.usual),
+    summary: usual == null
+        ? 'Still learning your usual'
+        : words != null
+        ? switch (diff) {
+            <= -8 => 'Well below your usual',
+            <= -3 => 'A bit below your usual',
+            >= 8 => 'Well above your usual',
+            >= 3 => 'A bit above your usual',
+            _ => 'About your usual',
+          }
+        : diff == 0
+        ? 'About your usual of $usual'
+        : '${diff.abs()} ${diff < 0 ? 'below' : 'above'} your usual of $usual',
+    sections: [(heading: null, rows: server.breakdown)],
+    signed: true,
+    footer: words != null
+        ? 'Each line is whether that part helped or held back today\'s '
+              'Capacity compared with a usual day for you. Sleep counts '
+              'most, then your overnight body, your recent load and the '
+              'morning check-in.'
+        : 'Each line is how much that part moved today\'s Capacity compared '
+              'with a usual day for you. Sleep counts most (45%), then your '
+              'overnight body (35%), your recent load (20%) and the morning '
+              'check-in (15%).',
+  );
 }

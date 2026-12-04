@@ -2200,44 +2200,8 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
         history: const ScoreHistory(kind: ScoreHistoryKind.capacity),
       );
 
-  void _showCapacityBreakdown(ServerCapacity server, [BriefState? words]) {
-    final usual = server.usual?.round();
-    final diff = usual == null ? 0 : server.score - usual;
-    showScoreBreakdown(
-      context,
-      kicker: 'Capacity today',
-      score: server.score,
-      words: words,
-      history: ScoreHistory(
-        kind: ScoreHistoryKind.capacity,
-        usual: server.usual,
-      ),
-      summary: usual == null
-          ? 'Still learning your usual'
-          : words != null
-          ? switch (diff) {
-              <= -8 => 'Well below your usual',
-              <= -3 => 'A bit below your usual',
-              >= 8 => 'Well above your usual',
-              >= 3 => 'A bit above your usual',
-              _ => 'About your usual',
-            }
-          : diff == 0
-          ? 'About your usual of $usual'
-          : '${diff.abs()} ${diff < 0 ? 'below' : 'above'} your usual of $usual',
-      sections: [(heading: null, rows: server.breakdown)],
-      signed: true,
-      footer: words != null
-          ? 'Each line is whether that part helped or held back today\'s '
-                'Capacity compared with a usual day for you. Sleep counts '
-                'most, then your overnight body, your recent load and the '
-                'morning check-in.'
-          : 'Each line is how much that part moved today\'s Capacity compared '
-                'with a usual day for you. Sleep counts most (45%), then your '
-                'overnight body (35%), your recent load (20%) and the morning '
-                'check-in (15%).',
-    );
-  }
+  void _showCapacityBreakdown(ServerCapacity server, [BriefState? words]) =>
+      showCapacityBreakdown(context, server, words);
 
   /// Today's Capacity as it stands: how much is left of this morning's, what
   /// went where, what's booked, and Demand against Effort over the last few

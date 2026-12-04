@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:provider/provider.dart';
-import '../widgets/numeric_text.dart';
 import '../widgets/visible_stream_builder.dart';
 import '../src/services/metrics_repository.dart';
-import '../src/utils/meeting_patterns.dart' show seriesKeyFor;
+import '../src/utils/meeting_patterns.dart' show MeetingPattern, seriesKeyFor;
 import '../widgets/calendar_event_summary_sheet.dart';
 import '../widgets/duo_layout.dart';
 import '../widgets/meeting_patterns_view.dart';
@@ -27,11 +26,14 @@ import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:vivordo_health/src/services/notification_service.dart';
 import 'package:vivordo_health/src/services/activity_goals_service.dart';
 import 'package:vivordo_health/src/services/circle_profile_service.dart';
-import 'package:vivordo_health/src/services/workout_service.dart';
 import 'package:vivordo_health/src/services/daily_priority_service.dart';
 import 'package:vivordo_health/src/utils/day_agenda.dart';
 import 'package:vivordo_health/src/utils/day_effort.dart';
 import 'package:vivordo_health/src/utils/server_capacity.dart';
+import 'package:vivordo_health/src/utils/burnout_view.dart';
+import 'package:vivordo_health/src/utils/worth_knowing.dart';
+import 'package:vivordo_health/widgets/burnout_card.dart'
+    show showBurnoutDetails;
 import 'package:vivordo_health/src/utils/day_wrap_up.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/widgets/morning_check_in_card.dart';
@@ -53,87 +55,19 @@ import 'package:vivordo_health/src/utils/home_stress_card_logic.dart';
 import 'package:vivordo_health/widgets/energy_forecast_view.dart';
 import 'sleep_preferences_screen.dart';
 import 'package:vivordo_health/widgets/hourly_heart_insight_card.dart';
-import 'package:vivordo_health/widgets/home_stress_card.dart';
+import 'package:vivordo_health/widgets/home_capacity_card.dart';
+import 'package:vivordo_health/widgets/home_circle_preview.dart';
 import 'package:vivordo_health/src/services/home_widget_service.dart';
 import 'package:vivordo_health/src/services/calendar_cognitive_load_service.dart';
-import 'package:vivordo_health/src/utils/activity_source.dart';
 import 'package:vivordo_health/src/utils/score_breakdown.dart';
-import 'package:vivordo_health/widgets/daily_brief_card.dart' show BriefTone;
+import 'package:vivordo_health/widgets/daily_brief_card.dart'
+    show BriefTone, briefEnergyState;
 import 'package:vivordo_health/widgets/score_breakdown_sheet.dart';
 import 'package:vivordo_health/widgets/score_history.dart';
 import 'circle_screen.dart';
 import 'heart_rate_detail_screen.dart';
 import 'sleep_detail_screen.dart';
 import 'steps_detail_screen.dart';
-import 'stress_detail_screen.dart';
-
-/// Up to three overlapping avatars. An entry without an initial is an
-/// invite placeholder.
-class _AvatarStack extends StatelessWidget {
-  const _AvatarStack(this.people);
-
-  final List<({String? initial, String? photoUrl})> people;
-
-  static const _size = 32.0;
-  static const _step = 22.0;
-  static const _tints = [
-    (Color(0xFFE4E0FF), Color(0xFF6B5CE7)),
-    (Color(0xFFDCF7EB), Color(0xFF16A874)),
-    (Color(0xFFFFE7CE), Color(0xFFF28A18)),
-  ];
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: _size + (people.length - 1) * _step,
-    height: _size,
-    child: Stack(
-      children: [
-        for (var i = 0; i < people.length; i++)
-          Positioned(left: i * _step, child: _avatar(context, i)),
-      ],
-    ),
-  );
-
-  Widget _avatar(BuildContext context, int index) {
-    final person = people[index];
-    final (background, foreground) = _tints[index % _tints.length];
-    final initial = person.initial;
-    final fallback = initial != null
-        ? Text(
-            initial,
-            style: TextStyle(
-              color: foreground,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-            ),
-          )
-        : Icon(CupertinoIcons.person_badge_plus, color: foreground, size: 15);
-    final photoUrl = person.photoUrl;
-    return Container(
-      width: _size,
-      height: _size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: background,
-        shape: BoxShape.circle,
-        border: Border.all(color: context.vivordoColors.card, width: 2),
-      ),
-      child: photoUrl?.isNotEmpty == true
-          ? ClipOval(
-              child: Image.network(
-                photoUrl!,
-                width: _size,
-                height: _size,
-                fit: BoxFit.cover,
-                cacheWidth: 96,
-                cacheHeight: 96,
-                errorBuilder: (_, _, _) => fallback,
-              ),
-            )
-          : fallback,
-    );
-  }
-}
 
 class _HomeCircleProfileButton extends StatelessWidget {
   const _HomeCircleProfileButton({required this.profile, required this.onTap});
@@ -163,7 +97,7 @@ class _HomeCircleProfileButton extends StatelessWidget {
           );
 
     return Tooltip(
-      message: 'Circle profile',
+      message: 'Circle',
       child: Material(
         color: context.vivordoColors.card,
         shape: const CircleBorder(),
@@ -327,7 +261,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final Stream<CircleProfile?> _circleProfileStream;
   // Friends is a single-listen stream, so these reconnect from a factory.
   final _friendsSnapshot = OwnedStreamSnapshot<List<CircleProfile>>();
-  final _engagementSnapshot = OwnedStreamSnapshot<CircleDailyEngagement>();
+
+  /// The server's score documents for today and the 28 days before it, for
+  /// the Capacity card: live, so it follows a recalculated Capacity.
+  final _scoreDays = OwnedStreamSnapshot<Map<String, Map<String, dynamic>>>();
+
+  /// Today's whole plan as Your day last priced it, for the Capacity card
+  /// above it: the same inputs My Day's ring uses.
+  final _planNow =
+      ValueNotifier<
+        ({
+          DayEffort day,
+          double effortSoFar,
+          bool evening,
+          DateTime now,
+          DateTime wrapUp,
+        })?
+      >(null);
   final _prioritySnapshot = OwnedStreamSnapshot<List<DailyPriority>>();
 
   /// Local day and account the metric listeners above were built for.
@@ -366,9 +316,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const Color textGrey = Color(0xFF8E8E93);
   static const Color greenColor = Color(0xFF34C759);
   static const Color orangeColor = Color(0xFFFF9500);
-  static const _heartRed = Color(0xFFFF3B30);
-  static const _moodOrange = Color(0xFFF97316);
-  static const _calorieOrange = Color(0xFFFB923C);
   static const _exerciseGreen = Color(0xFF34D399);
 
   @override
@@ -434,7 +381,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final active = TickerMode.valuesOf(context).enabled;
     _prioritySnapshot.setActive(active);
     _friendsSnapshot.setActive(active);
-    _engagementSnapshot.setActive(active);
+    _scoreDays.setActive(active);
     if (active != _onScreen) {
       _onScreen = active;
       _updateClock();
@@ -461,7 +408,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _sleepRefreshTimer?.cancel();
     _prioritySnapshot.dispose();
     _friendsSnapshot.dispose();
-    _engagementSnapshot.dispose();
+    _scoreDays.dispose();
+    _planNow.dispose();
     _dayRolloverTimer?.cancel();
     _clockTimer?.cancel();
     _clock.dispose();
@@ -520,9 +468,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _scheduleDayRollover();
     final day = DateTime.now();
     _prioritySnapshot.connectFactory(() => DailyPriorityService.watch(day));
-    // Today's engagement window is fixed when the query is built.
-    _engagementSnapshot.connectFactory(
-      CircleProfileService.watchTodayEngagement,
+    _planNow.value = null;
+    _scoreDays.connectFactory(
+      () => uid == null
+          ? const Stream.empty()
+          : FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .collection('scores_daily')
+                .where(
+                  FieldPath.documentId,
+                  isGreaterThanOrEqualTo: localDayKey(
+                    DateTime(day.year, day.month, day.day - 28),
+                  ),
+                )
+                .where(
+                  FieldPath.documentId,
+                  isLessThanOrEqualTo: localDayKey(day),
+                )
+                .snapshots()
+                .map((s) => {for (final doc in s.docs) doc.id: doc.data()}),
     );
     _todayStream = uid != null
         ? MetricsRepository.instance.watch(
@@ -836,15 +801,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         .toList(growable: false);
   }
 
-  void _showStressScoreExplanation() {
+  void _showCapacityInfo() {
     showInfoSheet(
       context,
-      icon: CupertinoIcons.waveform_path_ecg,
-      title: 'Your stress score',
+      icon: CupertinoIcons.battery_100,
+      title: 'Capacity',
       summary:
-          'Vivordo combines signals such as heart rate, HRV, sleep, activity, '
-          'and mood with your personal baseline. Lower scores generally mean '
-          'your body is showing fewer signs of stress.',
+          'Capacity is how much you have to give today. It\'s set each '
+          'morning from your sleep, your overnight body signals, your recent '
+          'load and your check-in. Home shows what\'s left: it drops as the '
+          'day takes effort, and the ring marks what\'s still booked.',
     );
   }
 
@@ -852,22 +818,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (FirebaseAuth.instance.currentUser == null) {
       return _buildScaffold(
-        stressScore: null,
-        stressUpdatedAt: null,
-        stressUsual: 50,
-        stressDrivers: const [],
-        stressLoading: false,
         sleepHours: null,
         sleepIsWhoop: false,
-        steps: 0,
+        steps: null,
         activeCalories: 0,
-        exerciseMinutes: 0,
-        noActivitySource: false,
         healthExerciseMinutes: null,
-        metricsLoading: false,
         latestHeartRate: null,
-        hrLoading: false,
-        moodScore: null,
+        moodLogged: true,
       );
     }
 
@@ -956,23 +913,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             final latestHeartRate = metricsSummary.latestHeartRate;
             final displayedStressScore =
                 stressScore ?? metricsSummary.stressAnchor;
-            // The usual Stress detail compares with: today's anchor.
-            final stressUsual =
-                (stressMap?['anchor'] as num?)?.toDouble() ??
-                metricsSummary.stressAnchor ??
-                50;
             final stressDrivers = homeStressDrivers(stressMap?['top_drivers']);
-            // Nothing supplying activity this past week: show a way to
-            // connect instead of zeros that look like a still day.
-            final noActivitySource =
-                scanSnap.hasData &&
-                !hasActivityData([data, ...scanSnap.data!.days.values]);
-            final stressStillLoading =
-                loading ||
-                (stressScore == null &&
-                    scanSnap.connectionState == ConnectionState.waiting &&
-                    !scanSnap.hasData);
-
             if (data != null) {
               _queueHomeWidgetPublish(
                 _HomeWidgetSnapshot(
@@ -996,38 +937,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               );
             }
 
-            // isComputing reflects a computeAndSave() network round trip
-            // actually in flight — separate from stressStillLoading
-            // (which is about the Firestore listener) — so the UI can
-            // show a small "Updating…" hint over displayedStressScore
-            // (today's, or the anchor fallback) while a fresh one is
-            // being fetched, same as any other syncing tracked metric.
-            return ValueListenableBuilder<bool>(
-              valueListenable: StressScoreService.isComputing,
-              builder: (context, computingStress, _) => _buildScaffold(
-                stressScore: displayedStressScore,
-                stressUpdatedAt: _stressUpdatedAt(stressMap),
-                stressUsual: stressUsual,
-                stressDrivers: stressDrivers,
-                stressUpdating: computingStress,
-                stressLoading: stressStillLoading,
-                sleepHours: sleepHours,
-                sleepIsWhoop: sleepIsWhoop,
-                steps: steps ?? 0,
-                activeCalories: activeCalories,
-                exerciseMinutes: exerciseMinutes,
-                noActivitySource: noActivitySource,
-                healthExerciseMinutes: (exerciseTimeMap?['healthSum'] as num?)
-                    ?.toDouble(),
-                metricsLoading: loading,
-                latestHeartRate: latestHeartRate,
-                hrLoading:
-                    scanSnap.connectionState == ConnectionState.waiting &&
-                    !scanSnap.hasData,
-                moodScore: savedMoodScore,
-                sleepNights: metricsSummary.sleepNights,
-                checkIn: loading ? null : checkIn ?? const {},
-              ),
+            return _buildScaffold(
+              sleepHours: sleepHours,
+              sleepIsWhoop: sleepIsWhoop,
+              steps: steps,
+              activeCalories: activeCalories,
+              healthExerciseMinutes: (exerciseTimeMap?['healthSum'] as num?)
+                  ?.toDouble(),
+              latestHeartRate: latestHeartRate,
+              // The check-in row asks first; a loading day asks nothing.
+              moodLogged:
+                  loading ||
+                  savedMoodScore != null ||
+                  checkInDue(checkIn ?? const {}, DateTime.now()),
+              sleepNights: metricsSummary.sleepNights,
+              checkIn: loading ? null : checkIn ?? const {},
             );
           },
         );
@@ -1202,23 +1126,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       '${event.id ?? event.iCalUID ?? index}:${event.start?.dateTime?.toUtc().toIso8601String()}';
 
   Widget _buildScaffold({
-    required double? stressScore,
-    required DateTime? stressUpdatedAt,
-    required double stressUsual,
-    required List<HomeStressDriver> stressDrivers,
-    bool stressUpdating = false,
-    required bool stressLoading,
     required double? sleepHours,
     required bool sleepIsWhoop,
-    required int steps,
+    required int? steps,
     required int activeCalories,
-    required int exerciseMinutes,
-    required bool noActivitySource,
     required double? healthExerciseMinutes,
-    required bool metricsLoading,
     required LatestHeartRateReading? latestHeartRate,
-    required bool hrLoading,
-    required double? moodScore,
+    required bool moodLogged,
     List<SleepPeriod> sleepNights = const [],
     Map? checkIn,
   }) {
@@ -1238,56 +1152,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               activeCalories: activeCalories,
               sleepHours: sleepHours,
               latestHeartRate: latestHeartRate,
+              moodLogged: moodLogged,
               top: [
                 _buildHeader(),
                 const SizedBox(height: 20),
-                const FinishSetupCard(),
-                GestureDetector(
-                  key: widget.rightNowKey,
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _push(const StressDetailScreen()),
-                  child: Selector<ThemeController, bool>(
-                    selector: (_, c) => c.showScoreNumbers,
-                    builder: (context, showNumbers, _) => HomeStressCard(
-                      score: stressScore,
-                      updatedAt: stressUpdatedAt,
-                      usual: stressUsual,
-                      drivers: stressDrivers,
-                      steps: steps,
-                      loading: stressLoading,
-                      updating: stressUpdating,
-                      revealScore: widget.revealStress,
-                      onInfoTap: _showStressScoreExplanation,
-                      showWhoopBadge:
-                          sleepIsWhoop ||
-                          latestHeartRate?.source == 'whoop_ble',
-                      showNumbers: showNumbers,
-                      onScanTap: widget.onScanTap,
-                    ),
-                  ),
+                _buildCapacityCard(
+                  sleepHours: sleepHours,
+                  sleepIsWhoop: sleepIsWhoop,
+                  latestHeartRate: latestHeartRate,
+                  steps: steps,
                 ),
                 _buildCheckIn(checkIn),
-                const SizedBox(height: 12),
-                KeyedSubtree(
-                  key: widget.vitalsKey,
-                  child: _buildVitals(
-                    sleepHours: sleepHours,
-                    heartRate: latestHeartRate?.bpm,
-                    moodScore: moodScore,
-                    loading: metricsLoading,
-                    hrLoading: hrLoading,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                noActivitySource
-                    ? _connectActivityCard()
-                    : _buildActivityCard(
-                        steps: steps,
-                        activeCalories: activeCalories,
-                        exerciseMinutes: exerciseMinutes,
-                      ),
-                const SizedBox(height: 12),
-                KeyedSubtree(key: widget.circleKey, child: _buildCircleCard()),
               ],
             ),
           ),
@@ -1327,10 +1202,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         )
       : _scroll(sections, side: 20, refresh: true);
 
-  /// The Home sections: [top] (greeting, stress, vitals, activity, Circle)
-  /// and then Your day and Insights. One column on a phone. On an unfolded
-  /// iPhone Duo what the closed phone showed stays on the right, with
-  /// Insights under Circle, and Your day takes the pane across the hinge.
+  /// The Home sections: [top] (greeting, Capacity), then Your day, Circle
+  /// and Worth knowing. One column on a phone. On an unfolded iPhone Duo
+  /// Your day takes the pane across the hinge and the rest stays together.
   Widget _buildSections({
     required List<Widget> top,
     required List<SleepPeriod> sleepNights,
@@ -1338,6 +1212,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required int activeCalories,
     required double? sleepHours,
     required LatestHeartRateReading? latestHeartRate,
+    required bool moodLogged,
   }) {
     final day = [
       KeyedSubtree(
@@ -1352,20 +1227,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   label: 'How Your Day works',
                   onTap: _showReachableWindowsInfo,
                 ),
-                TextButton(
-                  onPressed: widget.onMyDayTap,
-                  style: TextButton.styleFrom(
-                    foregroundColor: accentPurple,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: const Size(0, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: const Text('Open My Day ›'),
-                ),
+                _sectionLink('Open My Day ›', widget.onMyDayTap),
               ],
             ),
             _buildDayLoad(
@@ -1382,10 +1244,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSectionTitle('Insights'),
-            _buildInsights(
-              sleepHours: sleepHours,
-              hasHeartRate: latestHeartRate != null,
+            _buildSectionTitle('Worth knowing'),
+            // One card: setup first, then the most pressing thing today,
+            // else the everyday insights.
+            FinishSetupCard(
+              otherwise: _buildWorthKnowing(
+                moodLogged: moodLogged,
+                insights: _buildInsights(
+                  sleepHours: sleepHours,
+                  hasHeartRate: latestHeartRate != null,
+                ),
+              ),
             ),
           ],
         ),
@@ -1394,7 +1263,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!DuoPose.of(context).twoPane) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [...top, ...day],
+        children: [...top, day[0], _buildCircleSection(), day[1]],
       );
     }
     return DuoPanes(
@@ -1402,7 +1271,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       cover: _scroll(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [...top, day[1]],
+          children: [...top, _buildCircleSection(), day[1]],
         ),
         refresh: true,
       ),
@@ -1527,12 +1396,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     child: onTap == null ? child : InkWell(onTap: onTap, child: child),
   );
 
-  Widget _divider() => VerticalDivider(
-    width: 1,
-    thickness: 1,
-    color: context.vivordoColors.border,
-  );
-
   Widget _buildHeader() {
     final colors = context.vivordoColors;
     final now = DateTime.now();
@@ -1582,17 +1445,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 final profile = snapshot.data;
                 return _HomeCircleProfileButton(
                   profile: profile,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => profile == null
-                          ? const CircleScreen()
-                          : CircleUserProfilePage(
-                              profile: profile,
-                              isOwner: true,
-                            ),
-                    ),
-                  ),
+                  onTap: () => _push(const CircleScreen()),
                 );
               },
             ),
@@ -1632,145 +1485,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// The most the three-column tiles grow with the system text size.
-  static const _tileTextScale = 1.25;
-
-  Widget _buildVitals({
-    required double? sleepHours,
-    required int? heartRate,
-    required double? moodScore,
-    required bool loading,
-    required bool hrLoading,
-  }) => _card(
-    // Three columns: past this size the labels would only truncate.
-    child: MediaQuery.withClampedTextScaling(
-      maxScaleFactor: _tileTextScale,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _vital(
-                icon: CupertinoIcons.moon_fill,
-                color: accentPurple,
-                value: sleepHours == null ? null : hoursMinutes(sleepHours),
-                label: 'Sleep',
-                loading: loading,
-                onTap: () => _push(const SleepDetailScreen()),
-              ),
-            ),
-            _divider(),
-            Expanded(
-              child: _vital(
-                icon: CupertinoIcons.heart_fill,
-                color: _heartRed,
-                value: heartRate?.toString(),
-                label: heartRate == null ? 'Heart rate' : 'bpm',
-                loading: hrLoading,
-                onTap: () => _push(const HeartRateDetailScreen()),
-              ),
-            ),
-            _divider(),
-            Expanded(
-              child: Selector<ThemeController, bool>(
-                selector: (_, c) => c.showScoreNumbers,
-                builder: (context, showNumbers, _) => _vital(
-                  icon: CupertinoIcons.smiley,
-                  color: _moodOrange,
-                  // Words mode shows the check-in's word, not its score.
-                  value: moodScore == null
-                      ? null
-                      : showNumbers
-                      ? moodScore.round().toString()
-                      : MetricsService.moodLabelForScore(moodScore),
-                  label: 'Mood',
-                  loading: loading,
-                  emptyAction: 'Check in',
-                  onTap: _showMoodCheck,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _vital({
-    required IconData icon,
-    required Color color,
-    required String? value,
-    required String label,
-    required bool loading,
-    required VoidCallback onTap,
-    String? emptyAction,
-  }) {
-    final colors = context.vivordoColors;
-    final shown = value ?? emptyAction ?? 'No data';
-    return Semantics(
-      button: true,
-      label: loading ? '$label, loading' : '$label, $shown',
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: .13),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color, size: 17),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (loading)
-                      _LoadingBlock(color: colors.cardMuted)
-                    else
-                      // Shrinks to fit the narrow column at large text.
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: NumericText(
-                          shown,
-                          style: TextStyle(
-                            fontSize: value == null ? 13 : 15.5,
-                            fontWeight: FontWeight.w800,
-                            color: value != null
-                                ? colors.textPrimary
-                                : emptyAction != null
-                                ? accentPurple
-                                : colors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   /// A small text button for an empty state's one-tap fix.
   Widget _insightAction(String label, VoidCallback onTap) => TextButton(
     onPressed: onTap,
@@ -1786,198 +1500,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
     ),
   );
-
-  /// In place of the activity card when nothing supplies activity.
-  Widget _connectActivityCard() {
-    final colors = context.vivordoColors;
-    return _card(
-      onTap: () => _push(const SettingsScreen()),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
-        child: Row(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: colors.cardMuted, width: 6),
-              ),
-              child: Icon(
-                Icons.directions_walk_rounded,
-                color: colors.textSecondary,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Connect Apple Health',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'To see your steps, calories and exercise',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            Icon(CupertinoIcons.chevron_right, color: colors.textSecondary),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActivityCard({
-    required int steps,
-    required int activeCalories,
-    required int exerciseMinutes,
-  }) {
-    final colors = context.vivordoColors;
-    final goals = _activityGoals;
-    double progress(int value, int goal) =>
-        goal <= 0 ? 0 : (value / goal).clamp(0.0, 1.0);
-    Widget ring(double size, double value, Color color, double stroke) =>
-        SizedBox(
-          width: size,
-          height: size,
-          child: CircularProgressIndicator(
-            value: value,
-            strokeWidth: stroke,
-            color: color,
-            backgroundColor: colors.cardMuted,
-          ),
-        );
-    return _card(
-      onTap: widget.onFitnessTap,
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: _tileTextScale,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-          child: Row(
-            children: [
-              Semantics(
-                label:
-                    'Activity: steps $steps of ${goals.steps}, '
-                    '$activeCalories of ${goals.activeCalories} calories, '
-                    '$exerciseMinutes of ${goals.exerciseMinutes} exercise minutes',
-                child: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      ring(52, progress(steps, goals.steps), accentPurple, 6),
-                      ring(
-                        36,
-                        progress(activeCalories, goals.activeCalories),
-                        _calorieOrange,
-                        6,
-                      ),
-                      ring(
-                        20,
-                        progress(exerciseMinutes, goals.exerciseMinutes),
-                        _exerciseGreen,
-                        5,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _activityNumber(
-                          NumberFormat.decimalPattern().format(steps),
-                          'steps',
-                          first: true,
-                          onTap: () => _push(const StepsDetailScreen()),
-                        ),
-                      ),
-                      _divider(),
-                      Expanded(
-                        child: _activityNumber('$activeCalories', 'cal'),
-                      ),
-                      _divider(),
-                      Expanded(
-                        child: _activityNumber(
-                          '${exerciseMinutes}m',
-                          'exercise',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const _HomeWorkoutStreakBadge(),
-              Icon(CupertinoIcons.chevron_right, color: colors.textSecondary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _activityNumber(
-    String value,
-    String label, {
-    bool first = false,
-    VoidCallback? onTap,
-  }) {
-    final colors = context.vivordoColors;
-    final number = Padding(
-      padding: EdgeInsets.only(left: first ? 0 : 10, top: 2, bottom: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: NumericText(
-              value,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: colors.textSecondary),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return number;
-    return Semantics(
-      button: true,
-      label: '$value $label. Opens step details.',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: number,
-      ),
-    );
-  }
 
   Widget _buildSectionTitle(String title, {List<Widget> trailing = const []}) =>
       Padding(
@@ -2058,113 +1580,130 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ],
   );
 
-  Widget _buildCircleCard() {
-    final colors = context.vivordoColors;
-    return _card(
-      onTap: () => _push(const CircleScreen()),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
-        child: ListenableBuilder(
-          listenable: Listenable.merge([_friendsSnapshot, _engagementSnapshot]),
-          builder: (context, _) {
-            final friends =
-                _friendsSnapshot.value.data ?? const <CircleProfile>[];
-            final engagement =
-                _engagementSnapshot.value.data ??
-                const CircleDailyEngagement(likes: 0, comments: 0);
-            final comments = engagement.comments;
-            return Row(
-              children: [
-                if (friends.isEmpty)
-                  VisibleStreamBuilder<CircleProfile?>(
-                    stream: _circleProfileStream,
-                    builder: (context, snapshot) {
-                      final profile = snapshot.data;
-                      final name = profile?.username.trim() ?? '';
-                      return _AvatarStack([
-                        (
-                          initial: name.isEmpty ? 'Y' : name[0].toUpperCase(),
-                          photoUrl: profile?.photoUrl,
-                        ),
-                        // No friends yet: invite someone.
-                        (initial: null, photoUrl: null),
-                      ]);
-                    },
-                  )
-                else
-                  _AvatarStack([
-                    for (final friend in friends.take(3))
-                      (
-                        initial: friend.username.trim().isEmpty
-                            ? '?'
-                            : friend.username.trim()[0].toUpperCase(),
-                        photoUrl: friend.photoUrl,
-                      ),
-                  ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Circle',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${friends.length} '
-                        '${friends.length == 1 ? 'friend' : 'friends'} · '
-                        '$comments ${comments == 1 ? 'update' : 'updates'}',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (engagement.likes > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accentPurple.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          CupertinoIcons.heart,
-                          color: accentPurple,
-                          size: 15,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${engagement.likes} new',
-                          style: const TextStyle(
-                            color: accentPurple,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Icon(CupertinoIcons.chevron_right, color: colors.textSecondary),
-              ],
+  Widget _sectionLink(String label, VoidCallback? onTap) => TextButton(
+    onPressed: onTap,
+    style: TextButton.styleFrom(
+      foregroundColor: accentPurple,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+    ),
+    child: Text(label),
+  );
+
+  Widget _buildCircleSection() => KeyedSubtree(
+    key: widget.circleKey,
+    child: ListenableBuilder(
+      listenable: _friendsSnapshot,
+      builder: (context, _) {
+        final friends = _friendsSnapshot.value.data ?? const <CircleProfile>[];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle('Circle'),
+            _card(
+              child: HomeCirclePreview(
+                friends: friends,
+                onOpenCircle: () => _push(const CircleScreen()),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  /// Home's hero: today's Capacity as it stands, from the server's morning
+  /// score and the plan Your day last priced ([_planNow]); the morning's
+  /// alone until that plan has loaded.
+  Widget _buildCapacityCard({
+    required double? sleepHours,
+    required bool sleepIsWhoop,
+    required LatestHeartRateReading? latestHeartRate,
+    required int? steps,
+  }) => ListenableBuilder(
+    listenable: Listenable.merge([_scoreDays, _planNow]),
+    builder: (context, _) {
+      final days = _scoreDays.value.data;
+      final todayKey = localDayKey(DateTime.now());
+      final capacity = days == null ? null : serverCapacityFor(days, todayKey);
+      final plan = _planNow.value;
+      final live = capacity == null || plan == null
+          ? null
+          : capacityLeft(
+              morning: capacity.score,
+              effortSoFar: plan.effortSoFar,
+              // Nothing is booked once the day has ended.
+              demand: plan.evening ? 0 : plan.day.demand,
             );
-          },
+      return Selector<ThemeController, bool>(
+        selector: (_, c) => c.showScoreNumbers,
+        builder: (context, showNumbers, _) => GestureDetector(
+          key: widget.rightNowKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: capacity == null
+              ? _showCapacityInfo
+              : () => showCapacityBreakdown(
+                  context,
+                  capacity,
+                  showNumbers
+                      ? null
+                      : briefEnergyState(
+                          capacity: capacity.score,
+                          usual: capacity.usual?.round(),
+                          recovering: capacity.bigDay != null,
+                        ),
+                ),
+          child: HomeCapacityCard(
+            capacity: capacity,
+            live: live,
+            path: live == null
+                ? const []
+                : capacityLeftPath(
+                    day: plan!.day,
+                    live: live,
+                    now: plan.now,
+                    wrapUp: plan.wrapUp,
+                  ),
+            mornings: capacityMornings(days ?? const {}, todayKey),
+            loading: !_scoreDays.value.hasData && !_scoreDays.value.hasError,
+            evening: plan?.evening ?? false,
+            vitalsKey: widget.vitalsKey,
+            onInfoTap: _showCapacityInfo,
+            showWhoopBadge:
+                sleepIsWhoop || latestHeartRate?.source == 'whoop_ble',
+            showNumbers: showNumbers,
+            vitals: [
+              (
+                icon: CupertinoIcons.moon_fill,
+                color: const Color(0xFFD9D2FF),
+                value: sleepHours == null ? null : hoursMinutes(sleepHours),
+                label: 'Sleep',
+                onTap: () => _push(const SleepDetailScreen()),
+              ),
+              (
+                icon: CupertinoIcons.heart_fill,
+                color: const Color(0xFFFF8FB8),
+                value: latestHeartRate?.bpm.toString(),
+                label: latestHeartRate == null ? 'Heart rate' : 'bpm',
+                onTap: () => _push(const HeartRateDetailScreen()),
+              ),
+              (
+                icon: Icons.directions_walk_rounded,
+                color: const Color(0xFF8DF0A4),
+                value: steps == null
+                    ? null
+                    : NumberFormat.decimalPattern().format(steps),
+                label: 'Steps',
+                onTap: () => _push(const StepsDetailScreen()),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 
   /// Publishes today's repeating events that usually raise or lower your
   /// heart rate for Siri; shows nothing (the row is on My Day, under the
@@ -2444,6 +1983,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       usualStepsByHour: effortContext.usualStepsByHour,
     );
     final effortSoFar = effort.soFar - effort.workoutSoFar + physical;
+    // The whole day as My Day prices it (open untimed priorities included),
+    // for the Capacity card.
+    final wrapUpAt = today.add(Duration(minutes: effortContext.wrapUpMinutes));
+    final plan = buildDayEffort(
+      now: now,
+      from: today,
+      until: tomorrow,
+      wrapUp: wrapUpAt,
+      items: items,
+      untimedOpen: [
+        for (final p in priorities)
+          if (!p.completed &&
+              (p.isAllDay ||
+                  p.sourceStart == null ||
+                  !DateUtils.isSameDay(p.sourceStart, today)))
+            p.planning['effort'],
+      ],
+    );
+    final planNow = (
+      day: plan,
+      effortSoFar: effortSoFar,
+      evening: plan.aheadMinutes == 0 && !now.isBefore(wrapUpAt),
+      now: now,
+      wrapUp: wrapUpAt,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _planNow.value = planNow;
+    });
     final soFar = effortSoFarWord(
       soFar: effortSoFar,
       now: now,
@@ -3408,6 +2975,120 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// The one thing worth knowing now ([rankWorthKnowing]), or [insights].
+  Widget _buildWorthKnowing({
+    required bool moodLogged,
+    required Widget insights,
+  }) {
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_scoreDays, _planNow]),
+      builder: (context, _) => FutureBuilder(
+        future: MeetingPatternsService.load(),
+        builder: (context, patterns) => FutureBuilder<List<gcal.Event>>(
+          future: _getReachableWindowEventsFuture(today),
+          builder: (context, events) => FutureBuilder(
+            future: _getTomorrowPlanFuture(today),
+            builder: (context, tomorrow) {
+              // The latest burnout check from the last four days, as My Day
+              // reads it.
+              final days = _scoreDays.value.data ?? const {};
+              final since = localDayKey(
+                DateTime(now.year, now.month, now.day - 3),
+              );
+              final burnout =
+                  (days.keys.where((k) => k.compareTo(since) >= 0).toList()
+                        ..sort((a, b) => b.compareTo(a)))
+                      .map((k) => (k, days[k]?['burnout']))
+                      .where((e) => e.$2 is Map<String, dynamic>)
+                      .map(
+                        (e) => BurnoutView.fromMap(
+                          e.$2 as Map<String, dynamic>,
+                          e.$1,
+                        ),
+                      )
+                      .firstOrNull;
+              final loaded = patterns.data?.patterns;
+              final meetings = loaded == null || events.data == null
+                  ? const <
+                      ({String title, DateTime start, MeetingPattern pattern})
+                    >[]
+                  : todaysPatternMeetings(
+                      patterns: loaded,
+                      now: now,
+                      events: patternEventsFrom(events.data!),
+                    );
+              final plan = tomorrow.data;
+              Widget row({
+                required IconData icon,
+                required Color color,
+                required String title,
+                required String subtitle,
+                required String action,
+                required VoidCallback onTap,
+              }) => _card(
+                onTap: onTap,
+                child: HomeInsightRow(
+                  icon: icon,
+                  color: color,
+                  title: title,
+                  subtitle: subtitle,
+                  actions: [_insightAction(action, onTap)],
+                ),
+              );
+              return switch (rankWorthKnowing(
+                burnoutLevel: burnout?.level,
+                patternToday: meetings.isNotEmpty,
+                moodLogged: moodLogged,
+                evening:
+                    (_planNow.value?.evening ?? false) &&
+                    (plan?.minutes ?? 0) > 0,
+              )) {
+                WorthKnowing.burnout => row(
+                  icon: CupertinoIcons.exclamationmark_triangle_fill,
+                  color: orangeColor,
+                  title: burnout!.title,
+                  subtitle: burnout.body,
+                  action: 'See what’s behind it',
+                  onTap: () => showBurnoutDetails(context, burnout),
+                ),
+                // My Day's row, which opens the pattern.
+                WorthKnowing.pattern => MeetingPatternsRow(
+                  patterns: loaded!,
+                  today: meetings,
+                  now: now,
+                ),
+                WorthKnowing.mood => row(
+                  icon: CupertinoIcons.smiley,
+                  color: const Color(0xFFF97316),
+                  title: 'How are you feeling?',
+                  subtitle: 'Log your mood to round out today.',
+                  action: 'Check in',
+                  onTap: _showMoodCheck,
+                ),
+                WorthKnowing.evening => row(
+                  icon: CupertinoIcons.moon_fill,
+                  color: accentPurple,
+                  title:
+                      '${_durationLabel(Duration(minutes: plan!.minutes))} '
+                      'planned tomorrow',
+                  subtitle: plan.first == null
+                      ? 'A look tonight makes the morning easier.'
+                      : 'First at ${DateFormat.jm().format(plan.first!)}. A '
+                            'look tonight makes the morning easier.',
+                  action: 'Open My Day',
+                  onTap: widget.onMyDayTap ?? () {},
+                ),
+                null => insights,
+              };
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildInsights({
     required double? sleepHours,
     required bool hasHeartRate,
@@ -4032,66 +3713,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
-class _HomeWorkoutStreakBadge extends StatefulWidget {
-  const _HomeWorkoutStreakBadge();
-
-  @override
-  State<_HomeWorkoutStreakBadge> createState() =>
-      _HomeWorkoutStreakBadgeState();
-}
-
-class _HomeWorkoutStreakBadgeState extends State<_HomeWorkoutStreakBadge> {
-  late final Stream<List<SavedWorkout>> _workoutsStream;
-
-  @override
-  void initState() {
-    super.initState();
-    _workoutsStream = WorkoutService.watchAll();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      VisibleStreamBuilder<List<SavedWorkout>>(
-        stream: _workoutsStream,
-        builder: (context, snapshot) {
-          final streak = WorkoutService.calculateCurrentStreak(
-            snapshot.data ?? const [],
-          );
-          if (streak == 0) return const SizedBox.shrink();
-          return Semantics(
-            label: '$streak-day workout streak',
-            excludeSemantics: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.orange.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    CupertinoIcons.flame_fill,
-                    size: 15,
-                    color: Colors.orange,
-                  ),
-                  const SizedBox(width: 2),
-                  Text(
-                    '$streak',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.orange,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-}
-
 /// What Home's Effort card needs besides the calendar and priorities.
 class _EffortContext {
   const _EffortContext({
@@ -4164,55 +3785,4 @@ class _ScheduleInsight {
   final Color color;
   final String title;
   final String subtitle;
-}
-
-/// A value still loading: a soft block that breathes, so the tile reads as
-/// on its way and not as empty.
-class _LoadingBlock extends StatefulWidget {
-  const _LoadingBlock({required this.color});
-  final Color color;
-
-  @override
-  State<_LoadingBlock> createState() => _LoadingBlockState();
-}
-
-class _LoadingBlockState extends State<_LoadingBlock>
-    with SingleTickerProviderStateMixin {
-  late final _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pulse.value = 1;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: Tween<double>(
-      begin: .45,
-      end: 1,
-    ).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
-    child: Container(
-      width: 34,
-      height: 15,
-      margin: const EdgeInsets.only(bottom: 3),
-      decoration: BoxDecoration(
-        color: widget.color,
-        borderRadius: BorderRadius.circular(4),
-      ),
-    ),
-  );
 }

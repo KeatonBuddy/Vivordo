@@ -10,7 +10,10 @@ import '../theme/vivordo_theme.dart';
 /// optional [setupSteps] until they're done or dismissed (`setupPending` on
 /// the user doc). Everything in them is also in Settings.
 class FinishSetupCard extends StatefulWidget {
-  const FinishSetupCard({super.key});
+  const FinishSetupCard({super.key, this.otherwise = const SizedBox.shrink()});
+
+  /// Shown in its place when there's nothing to set up.
+  final Widget otherwise;
 
   @override
   State<FinishSetupCard> createState() => _FinishSetupCardState();
@@ -67,10 +70,9 @@ class _FinishSetupCardState extends State<FinishSetupCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (_user?['setupPending'] != true) return const SizedBox.shrink();
+    if (_user?['setupPending'] != true) return widget.otherwise;
     final colors = context.vivordoColors;
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.fromLTRB(16, 14, 6, 16),
       decoration: BoxDecoration(
         color: colors.card,

@@ -865,7 +865,7 @@ class _CapacityLeftRow extends StatelessWidget {
     width: 76,
     height: 76,
     child: CustomPaint(
-      painter: _CapacityRingPainter(
+      painter: CapacityRingPainter(
         morning: live.morning.toDouble(),
         left: shownLeft,
         booked: shownBooked,
@@ -1136,7 +1136,7 @@ class _EveningRow extends StatelessWidget {
       onTap,
     );
     final todayHalf = half(
-      _CapacityRingPainter(
+      CapacityRingPainter(
         morning: today.morning.toDouble(),
         left: left.toDouble(),
         booked: 0,
@@ -1217,8 +1217,10 @@ class _TomorrowRingPainter extends CustomPainter {
       old.demand != demand || old.usual != usual;
 }
 
-class _CapacityRingPainter extends CustomPainter {
-  const _CapacityRingPainter({
+/// What's left of this morning's Capacity: free, then booked, then spent.
+/// Also Home's Capacity card.
+class CapacityRingPainter extends CustomPainter {
+  const CapacityRingPainter({
     required this.morning,
     required this.left,
     required this.booked,
@@ -1264,6 +1266,6 @@ class _CapacityRingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CapacityRingPainter old) =>
+  bool shouldRepaint(CapacityRingPainter old) =>
       old.morning != morning || old.left != left || old.booked != booked;
 }

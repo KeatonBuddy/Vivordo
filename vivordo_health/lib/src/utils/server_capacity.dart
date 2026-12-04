@@ -270,3 +270,22 @@ String bigDayHeadline(BigDay bigDay, DateTime today) {
   ];
   return 'Still recovering from ${weekdays[bigDay.day.weekday - 1]}’s big day';
 }
+
+/// The morning Capacity of the last [count] days that have one, oldest
+/// first and [dayKey] included, from `scores_daily` documents.
+List<({DateTime day, int score})> capacityMornings(
+  Map<String, Map<String, dynamic>> days,
+  String dayKey, {
+  int count = 7,
+}) {
+  final found = [
+    for (final key in days.keys.toList()..sort())
+      if (key.compareTo(dayKey) <= 0)
+        if ((DateTime.tryParse(key), days[key]?['capacity']) case (
+          final day?,
+          {'score': final num score},
+        ))
+          (day: day, score: score.round()),
+  ];
+  return found.sublist(found.length > count ? found.length - count : 0);
+}
