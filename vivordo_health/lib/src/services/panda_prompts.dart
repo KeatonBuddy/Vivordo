@@ -277,7 +277,7 @@ class PandaPrompts {
       openerMessage:
           'Hey $name! 👋 I don\'t have any health data to analyze yet. '
           'Once you start tracking your metrics, I\'ll be able to surface '
-          'personalized stress insights here. For now, feel free to chat with '
+          'personalized insights here. For now, feel free to chat with '
           'me about anything on your mind.',
       questions: [],
       overallNotes: '',
@@ -1082,7 +1082,7 @@ class PandaPrompts {
     return PandaSessionData(
       openerMessage:
           'Hey $userName! I’ve pulled up your health data for today. '
-          'What would you like to explore — your stress patterns, how to plan your day, '
+          'What would you like to explore — your energy, how to plan your day, '
           'or something else on your mind?',
       questions: [
         PandaQuestion(

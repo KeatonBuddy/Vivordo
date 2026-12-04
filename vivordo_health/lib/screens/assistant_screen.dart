@@ -1127,7 +1127,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           Text(
             _answers.values.every((a) => a == 'skipped')
                 ? 'Skipped. I won’t ask about that day again.'
-                : 'Thanks, saved. This helps me spot what drives your stress.',
+                : 'Thanks, saved. This helps me spot what wears you down.',
             style: TextStyle(color: colors.textPrimary, height: 1.4),
           ),
         ],
@@ -1182,7 +1182,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Ask me about your sleep, stress, energy or plans. I can look at '
+            'Ask me about your sleep, energy or plans. I can look at '
             'your data and help you organise your day.',
             style: TextStyle(color: colors.textSecondary, height: 1.45),
           ),

@@ -373,7 +373,6 @@ class _MyAppState extends State<MyApp> {
       openTab(
         0,
         route: switch (destination) {
-          'stress' => '/stress',
           'sleep' => '/sleep',
           'heartrate' => '/heart-rate',
           'steps' => '/steps',

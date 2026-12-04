@@ -324,7 +324,7 @@ final class RunnerTests: XCTestCase {
     XCTAssertEqual(answer.headline, "Demanding")
     XCTAssertNotNil(answer.loadScore)
     XCTAssertGreaterThanOrEqual(answer.loadScore ?? 0, 67)
-    XCTAssertTrue(answer.drivers.contains("Stress is elevated at 72"))
+    XCTAssertFalse(answer.drivers.contains { $0.contains("Stress") })
     XCTAssertTrue(answer.drivers.contains("Sleep was 5 hr 30 min"))
     XCTAssertTrue(answer.dialog.contains("back-to-back"))
     XCTAssertEqual(answer.events.map(\.title), ["Planning", "Review", "Interview"])

@@ -101,7 +101,7 @@ const List<HealthMetricDef> kHealthMetrics = [
     key: 'hrv',
     type: HealthDataType.HEART_RATE_VARIABILITY_SDNN,
     label: 'HRV',
-    description: 'Heart Rate Variability — used to estimate your stress level',
+    description: 'Heart Rate Variability — used to estimate your recovery',
   ),
   // ── Breathing / Vitals ──────────────────────────────────────────────────────
   HealthMetricDef(

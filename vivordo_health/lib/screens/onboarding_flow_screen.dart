@@ -733,7 +733,7 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
       children: [
         _ScoreStyleOption(
           title: 'Numbers',
-          example: 'Stress 47%, Capacity 78, Demand 18',
+          example: 'Capacity 78, Demand 18, Effort 42',
           selected: _showNumbers,
           onTap: () => setState(() => _showNumbers = true),
         ),

@@ -245,10 +245,11 @@ test("the score lineup is current: Heart and Wellness retired, Demand from conte
   assert.ok(!metrics.includes("heart_health"));
   assert.ok(!metrics.includes("wellness"));
   assert.ok(TOOLS.some((t) => t.name === "get_scores"));
-  for (const name of ["Capacity", "Demand", "Effort", "Stress", "Physical Health", "Burnout check"]) {
+  for (const name of ["Capacity", "Demand", "Effort", "Physical Health", "Burnout check"]) {
     assert.match(SYSTEM_PROMPT, new RegExp(`- ${name}[ :]`), name);
   }
-  assert.match(SYSTEM_PROMPT, /Wellness was retired/);
+  assert.match(SYSTEM_PROMPT, /Wellness and the Stress score were retired/);
+  assert.ok(!metrics.includes("stress"));
   assert.match(SYSTEM_PROMPT, /saved on the day that just ended, so for the current result fetch at least the last 3 days/);
   assert.match(TOOLS.find((t) => t.name === "get_scores").description, /last 3 days/);
   const request = validateAssistantRequest({...base, context: {demand: "42 points ahead today"}});

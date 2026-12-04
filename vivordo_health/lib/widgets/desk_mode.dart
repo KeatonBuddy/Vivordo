@@ -5,11 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../src/utils/desk_glance.dart';
-import '../src/utils/home_stress_card_logic.dart' show homeStressLevel;
 import '../theme/vivordo_theme.dart';
 
 /// Desk mode: an iPhone Duo propped like a tent shows a dark glance screen
-/// on its outer display instead of the tabs: Stress, capacity left, the
+/// on its outer display instead of the tabs: Capacity left, the
 /// clock, what is still ahead today and the next event.
 class DeskMode extends StatefulWidget {
   const DeskMode({super.key});
@@ -52,13 +51,11 @@ class _DeskModeState extends State<DeskMode> {
             style: const TextStyle(color: Colors.white),
             child: ListenableBuilder(
               listenable: Listenable.merge([
-                DeskGlance.stress,
                 DeskGlance.capacityLeft,
                 DeskGlance.capacity,
                 DeskGlance.events,
               ]),
               builder: (context, _) {
-                final stress = DeskGlance.stress.value;
                 final left = DeskGlance.capacityLeft.value;
                 final capacity = DeskGlance.capacity.value;
                 final ahead = deskAhead(DeskGlance.events.value, now);
@@ -70,14 +67,14 @@ class _DeskModeState extends State<DeskMode> {
                   children: [
                     Row(
                       children: [
-                        _StressRing(score: stress),
+                        _CapacityRing(score: left ?? capacity),
                         const SizedBox(width: 18),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Right now',
+                                'Capacity',
                                 style: TextStyle(
                                   color: _soft,
                                   fontSize: 13,
@@ -85,20 +82,22 @@ class _DeskModeState extends State<DeskMode> {
                                 ),
                               ),
                               Text(
-                                homeStressLevel(stress) ?? 'No reading yet',
+                                left != null
+                                    ? '$left left'
+                                    : capacity != null
+                                    ? '$capacity today'
+                                    : 'Not yet today',
                                 style: const TextStyle(
                                   fontSize: 34,
                                   fontWeight: FontWeight.w700,
                                   height: 1.1,
                                 ),
                               ),
-                              if (left != null || capacity != null)
+                              // What's left once My Day has worked it
+                              // out, against this morning's score.
+                              if (left != null && capacity != null)
                                 Text(
-                                  // What's left once My Day has worked it
-                                  // out; until then, today's Capacity.
-                                  left != null
-                                      ? '$left capacity left'
-                                      : 'Capacity $capacity today',
+                                  'Started at $capacity',
                                   style: const TextStyle(
                                     color: _soft,
                                     fontSize: 15,
@@ -201,10 +200,10 @@ class _DeskModeState extends State<DeskMode> {
   );
 }
 
-class _StressRing extends StatelessWidget {
-  const _StressRing({required this.score});
+class _CapacityRing extends StatelessWidget {
+  const _CapacityRing({required this.score});
 
-  final double? score;
+  final int? score;
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
@@ -225,11 +224,11 @@ class _StressRing extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              score == null ? '–' : '${score!.round()}',
+              score == null ? '–' : '$score',
               style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
             ),
             const Text(
-              'Stress',
+              'Capacity',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],

@@ -565,7 +565,10 @@ private extension VivordoHealthQueryIntent {
   }
 }
 
+/// Stress is no longer shown anywhere (2026-12-04): no Siri phrase and
+/// hidden from Shortcuts; kept so shortcuts people already made still run.
 struct CheckStressIntent: VivordoHealthQueryIntent {
+  static var isDiscoverable: Bool = false
   static var title: LocalizedStringResource = "Check Stress Score"
   static var description = IntentDescription("Get today's Vivordo stress score.")
   static let metric = VivordoHealthMetric.stress
@@ -1258,9 +1261,6 @@ struct VivordoPlanningService {
   private func healthDrivers(_ health: VivordoSiriSnapshot?) -> [String] {
     guard let health else { return [] }
     var drivers: [String] = []
-    if let stress = health.stressScore, stress >= 67 {
-      drivers.append("Stress is elevated at \(stress)")
-    }
     if let sleep = health.sleepHours, sleep < 7 {
       drivers.append("Sleep was \(shortHoursText(sleep))")
     }
@@ -1474,17 +1474,6 @@ struct VivordoAppShortcuts: AppShortcutsProvider {
       ],
       shortTitle: "Capacity",
       systemImageName: "bolt.heart.fill"
-    )
-    AppShortcut(
-      intent: CheckStressIntent(),
-      phrases: [
-        "What's my stress score in \(.applicationName)",
-        "What's my \(.applicationName) stress score",
-        "Tell me my stress score with \(.applicationName)",
-        "Check my stress score in \(.applicationName)"
-      ],
-      shortTitle: "Stress Score",
-      systemImageName: "waveform.path.ecg"
     )
     AppShortcut(
       intent: CheckSleepIntent(),

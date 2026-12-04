@@ -485,7 +485,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         target: _metricsKeyMetricsKey,
       ),
       TourStep(
-        'Insights compare your steps and stress over the week.',
+        'Insights compare your sleep, energy and effort over the week.',
         target: _metricsInsightsKey,
         pose: RobotPose.celebrate,
       ),
@@ -830,7 +830,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     final detail = switch (screen) {
       'sleep' => const SleepDetailScreen(),
       'heart' => const HeartRateDetailScreen(),
-      'stress' => const StressDetailScreen(),
       'mood' => const MoodDetailScreen(),
       'physical_health' => const PhysicalHealthScreen(),
       _ => null,

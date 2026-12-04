@@ -277,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           Text(
-                            'See your stress. Find your balance.',
+                            'See your energy. Find your balance.',
                             style: TextStyle(fontSize: 17, color: textGrey),
                           ),
                         ],

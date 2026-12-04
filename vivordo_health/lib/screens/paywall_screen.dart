@@ -319,7 +319,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     _Feature('My Day plans and ways to lighten it'),
     _Feature('Burnout check and weekly review'),
     _Feature('Vivordo AI, up to 100 messages a day'),
-    _Feature('Sleep, stress, fitness and Circle'),
+    _Feature('Sleep, Capacity, fitness and Circle'),
   ];
 
   Widget _footer(PremiumPlan? selected) {
