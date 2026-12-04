@@ -259,7 +259,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      // Already ends there.
+      // Already ends there, and it never offers a later end.
       expect(find.textContaining('End at last set'), findsNothing);
     });
   });

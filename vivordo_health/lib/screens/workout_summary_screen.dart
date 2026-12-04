@@ -2261,7 +2261,10 @@ class _EditTimeSheetState extends State<_EditTimeSheet> {
             if (open == _TimeField.end) wheel(_TimeField.end, end),
           ],
         ),
-        if (atLastSet != null && atLastSet.isAfter(start) && atLastSet != end)
+        // Only as a way to trim: never later than the end or in the future.
+        if (atLastSet != null &&
+            atLastSet.isAfter(start) &&
+            atLastSet.isBefore(end))
           AppleFormGroup(
             children: [
               AppleFormRow(
