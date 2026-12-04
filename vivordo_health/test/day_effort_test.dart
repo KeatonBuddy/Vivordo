@@ -169,6 +169,39 @@ void main() {
     expect(physicalSoFar(workoutPoints: 0, healthMinutes: 300), 25);
   });
 
+  // Same numbers as functions/test/effort.test.js (server parity).
+  test('steps above the usual by now count, stay spent, and never stack', () {
+    List<int> hours(Map<int, int> pairs) =>
+        List.generate(24, (h) => pairs[h] ?? 0);
+    var sum = 0;
+    final usual = [
+      for (final x in hours({for (var h = 8; h < 20; h++) h: 500})) sum += x,
+    ];
+    // A 5,000-step walk at 10 AM, then a quiet afternoon: 10, kept.
+    final today = hours({8: 500, 9: 500, 10: 5500});
+    expect(stepPoints(today, usual), closeTo(10, 1e-9));
+    expect(stepPoints(hours({8: 500, 9: 500}), usual), 0);
+    expect(stepPoints(today, null), 0);
+    expect(
+      physicalSoFar(
+        workoutPoints: 0,
+        stepsByHour: today,
+        usualStepsByHour: usual,
+      ),
+      closeTo(10, 1e-9),
+    );
+    // A run's own minutes (20) beat its steps: the bigger one, not both.
+    expect(
+      physicalSoFar(
+        workoutPoints: 0,
+        healthMinutes: 100,
+        stepsByHour: today,
+        usualStepsByHour: usual,
+      ),
+      20,
+    );
+  });
+
   test('so far compares a weekday with weekdays, not quiet weekends', () {
     // Weekdays: 8 points by 11 AM. Weekends: nothing.
     final busy = [for (var h = 0; h < 24; h++) h < 9 ? 0 : (h - 8) * 4];

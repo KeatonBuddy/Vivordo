@@ -8,10 +8,12 @@ import '../utils/day_key.dart';
 
 /// What today's Effort so far needs besides the calendar and priorities:
 /// the day's in-app workouts and the usual active calories that extra
-/// activity is measured against (the server's `effort.usualCalories`).
+/// activity is measured against (the server's `effort.usualCalories`), and
+/// your usual steps by each hour (`effort.usualStepsByHour`).
 typedef TodayEffortContext = ({
   List<({DateTime start, DateTime end, double intensity})> workouts,
   double? usualCalories,
+  List<Object?>? usualStepsByHour,
 });
 
 // ponytail: Home's Your Day card reads the same two things in its own
@@ -21,6 +23,7 @@ Future<TodayEffortContext> loadTodayEffortContext(DateTime day) async {
   const none = (
     workouts: <({DateTime start, DateTime end, double intensity})>[],
     usualCalories: null,
+    usualStepsByHour: null,
   );
   final uid = FirebaseAuth.instance.currentUser?.uid;
   if (uid == null) return none;
@@ -87,6 +90,10 @@ Future<TodayEffortContext> loadTodayEffortContext(DateTime day) async {
           .whereType<num>()
           .firstOrNull
           ?.toDouble(),
+      usualStepsByHour: scores.docs.reversed
+          .map((d) => (d.data()['effort'] as Map?)?['usualStepsByHour'])
+          .whereType<List>()
+          .firstOrNull,
     );
   } catch (error) {
     debugPrint('Today\'s effort context unavailable: $error');

@@ -221,11 +221,7 @@ void main() {
             .map((e) => MetricDayEntry(dayKey: e.key, data: e.value))
             .toList(),
       ).summarize(now);
-      expect(newBrief.capacity.score, oldBrief.capacity.score);
-      expect(newBrief.capacityNote, oldBrief.capacityNote);
       expect(newBrief.priorNights, oldBrief.priorNights);
-      expect(newBrief.stressTime, oldBrief.stressTime);
-      expect(newBrief.stale, oldBrief.stale);
     },
   );
 

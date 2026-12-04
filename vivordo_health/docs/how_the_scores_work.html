@@ -58,12 +58,11 @@
 <section class="first">
   <div class="kicker">Vivordo · Internal reference</div>
   <h1>How Vivordo's scores work</h1>
-  <p class="lede">What each score means, what goes into it, how it's calculated, and when it updates. Accurate as of the build of October 10, 2026.</p>
+  <p class="lede">What each score means, what goes into it, how it's calculated, and when it updates. Accurate as of the build of December 4, 2026.</p>
 
   <table class="toc">
     <tr><th>Score</th><th>The question it answers</th><th>Range</th><th>Where you see it</th><th>Updates</th></tr>
-    <tr><td><b>Stress</b></td><td>How stressed is my body and mind right now, compared with a typical day for me?</td><td>0–100</td><td>Home</td><td>Live, through the day</td></tr>
-    <tr><td><b>Capacity</b></td><td>How much energy do I have today?</td><td>0–100</td><td>My Day, Capacity widget</td><td>Each morning, until sleep syncs</td></tr>
+    <tr><td><b>Capacity</b></td><td>How much energy do I have today, and how much is left?</td><td>0–100</td><td>Home, My Day, widgets, Lock Screen, Watch, Siri</td><td>Each morning, then counts down through the day</td></tr>
     <tr><td><b>Demand</b></td><td>How much is still ahead of me today?</td><td>Points</td><td>My Day, Home ("Your Day")</td><td>Live</td></tr>
     <tr><td><b>Effort</b></td><td>What has today taken out of me?</td><td>Points</td><td>Home ("Your Day"), as words</td><td>Grows through the day</td></tr>
     <tr><td><b>Physical Health</b></td><td>How are my fitness and physical habits trending?</td><td>0–100</td><td>Metrics</td><td>When activity, sleep or profile data changes</td></tr>
@@ -82,46 +81,20 @@
   </ul>
 
   <h3>How they fit together</h3>
-  <p><b>Capacity</b> is what you have. <b>Demand</b> is what's ahead. <b>Effort</b> is what you've spent. My Day compares the morning's expected Demand with Capacity, and tomorrow's Capacity counts how heavy today's Effort was. A day far more active than your usual lowers Capacity for up to 3 days. <b>Stress</b> is the live read of how you're coping. The <b>burnout check</b> watches Capacity, Effort and mood over weeks. <b>Physical Health</b> is the long-term view, separate from the day.</p>
-  <p class="note">Wellness and Heart Health have been retired. Wellness's Metrics card is now Physical Health, and its widget is now the Capacity widget. Heart Health swung with ordinary day-to-day noise and repeated what Capacity already does with HRV and resting heart rate. The Heart screen now shows a resting heart rate trend instead. There is no separate sleep score: sleep is the biggest part of Capacity and part of Physical Health.</p>
+  <p><b>Capacity</b> is what you have. <b>Demand</b> is what's ahead. <b>Effort</b> is what you've spent. Through the day, what's left of Capacity is this morning's number minus Effort so far, and My Day compares what's left with the Demand still ahead. Tomorrow's Capacity counts how heavy today's Effort was, and a day far more active than your usual lowers Capacity for up to 3 days. The <b>burnout check</b> watches Capacity, Effort and mood over weeks. <b>Physical Health</b> is the long-term view, separate from the day.</p>
+  <p class="note">Stress, Wellness and Heart Health have been retired. Wellness's Metrics card is now Physical Health, and its widget is now the Capacity widget. Heart Health swung with ordinary day-to-day noise and repeated what Capacity already does with HRV and resting heart rate. The Heart screen now shows a resting heart rate trend instead. Stress (retired December 3, 2026) was built from the same sleep, HRV and resting heart rate as Capacity, so it mostly repeated it; Capacity replaced it as Home's main number (see the end of this section). There is no separate sleep score: sleep is the biggest part of Capacity and part of Physical Health.</p>
 </section>
 
 <section>
-  <div class="kicker">Live</div>
+  <div class="kicker">Retired · December 3, 2026</div>
   <h2>Stress</h2>
-  <p class="question">How stressed is my body and mind right now, compared with a typical day for me?</p>
-  <div class="facts">
-    <div class="fact"><b>Range</b><span>0–100, where 50 is a typical day for you</span></div>
-    <div class="fact"><b>Calculated by</b><span>Vivordo's stress service (BAAS v2.2)</span></div>
-    <div class="fact"><b>Labels in the app</b><span>Low &lt;30 · Moderate 30–59 · Elevated 60–79 · High 80+</span></div>
-  </div>
-
-  <h3>How it works</h3>
-  <p>Each signal is compared with your own rolling baseline and turned into a deviation between −1 (better than your typical day) and +1 (worse). The score is a weighted average of those deviations, anchored at 50:</p>
-  <div class="formula">Stress = 50 + 50 × (Σ weight × deviation ÷ Σ weight of the signals present) × confidence shrink</div>
+  <p class="question">Why there's no Stress score any more.</p>
   <ul>
-    <li><b>50 means a typical day for you.</b> A day with good sleep, high HRV and a good mood can pull it toward 20. A rough one pushes it toward 80+.</li>
-    <li><b>Missing data is neutral, not calming.</b> Only signals that are present count, so missing data pulls the score toward 50 and lowers its confidence rather than making you look relaxed.</li>
+    <li><b>It repeated Capacity.</b> Stress was built mostly from sleep, overnight HRV, overnight heart rate and mood, which Capacity and the morning check-in already use. The burnout check had already stopped reading it.</li>
+    <li><b>It was the only score worked out outside Vivordo's own servers</b> (a separate stress service).</li>
+    <li><b>How it's being removed.</b> It's hidden first: Home leads with Capacity, then Siri, the Watch, widgets, Vivordo AI and the app's copy stop mentioning it, and the app stops calling the stress service. Stored stress history is kept. The code is deleted a release or two later.</li>
   </ul>
-
-  <h3>Daily signals and their weights</h3>
-  <table>
-    <tr><th>Signal</th><th class="num">Weight</th><th>Signal</th><th class="num">Weight</th></tr>
-    <tr><td>How you say you feel (mood, self-reported stress)</td><td class="num">35</td><td>Sleep fragmentation</td><td class="num">8</td></tr>
-    <tr><td>Sleep duration</td><td class="num">14</td><td>Activity</td><td class="num">8</td></tr>
-    <tr><td>How you say you slept</td><td class="num">10</td><td>Overnight breathing rate</td><td class="num">4</td></tr>
-    <tr><td>Overnight HRV</td><td class="num">10</td><td>Mindfulness</td><td class="num">2</td></tr>
-    <tr><td>Overnight heart rate</td><td class="num">8</td><td>Blood-oxygen flag</td><td class="num">1</td></tr>
-  </table>
-  <p class="note">The hourly view uses a different mix: perceived stress 30, sleep carried over 20, HRV 12, heart rate 12, breathing rate 6, and sitting streaks, time of day, activity and mindfulness 5 each. Since October 4 the app no longer sends mindfulness data, so that signal is always absent and its weight is left out of the average.</p>
-
-  <h3>How it moves during the day</h3>
-  <ul>
-    <li><b>It builds.</b> Each morning the score starts at your usual level (a damped median of your last 3 weeks of daily scores). Readings above your usual push it up, and it drifts back toward your usual over time.</li>
-    <li><b>Opening the app doesn't change it.</b> Every change is scaled by the hours that passed, so opening the app 20 times gives the same score as opening it twice. Readings within 10 minutes of each other are merged.</li>
-    <li><b>It learns what matters for you.</b> Each day's mood check-in is compared with that day's signals, and your personal weights are nudged slightly toward the signals that actually predict how you say you feel. The nudges stay close to the evidence-based starting weights.</li>
-  </ul>
-  <p class="note">Confidence is high with at least 75% of signals present and medium with at least 50%. A persistently high score isn't a diagnosis. In a clinical setting it would prompt a validated questionnaire such as the PSS-10, GAD-7 or PHQ-9.</p>
+  <p class="note">Until the hiding is finished, some screens may still show it. One leftover: when the server hasn't sent today's Capacity yet, My Day falls back to an older on-device estimate that still gives stress 35%; it's due to be removed.</p>
 </section>
 
 <section>
@@ -137,7 +110,7 @@
   <h3>Ingredients</h3>
   <table>
     <tr><th>Ingredient</th><th class="num">Weight</th><th>How it's scored (0–100)</th></tr>
-    <tr><td><b>Sleep</b></td><td class="num">45</td><td>100 × hours slept ÷ your sleep need, up to 100. Under 5 hours, × 0.7. Minus 10 if bedtime was more than an hour from your usual (14-day median).</td></tr>
+    <tr><td><b>Sleep</b></td><td class="num">45</td><td>100 × hours slept ÷ your sleep need, up to 100. Under 5 hours, × 0.7. Minus 10 if bedtime or wake time was more than an hour from your usual (14-night median); a late night and a lie-in count once.</td></tr>
     <tr><td><b>Overnight body</b></td><td class="num">35</td><td>The average of what's available. HRV: 70 + 100 × (HRV ÷ your usual HRV − 1). Resting heart rate: 70 − 6 for every bpm above your usual.</td></tr>
     <tr><td><b>Recovery</b></td><td class="num">20</td><td>100 minus whichever costs more: yesterday's Effort above your usual Effort (from 7 days of Effort), or a big day in the last 3 (below). Down to 0.</td></tr>
     <tr><td><b>Morning check-in</b> (optional)</td><td class="num">+15</td><td>The average of "How do you feel?" (Awful 10, Down 30, Okay 50, Good 75, Great 95) and "How did you sleep?" (Awful 0, Poor 25, Okay 50, Good 75, Great 100).</td></tr>
@@ -178,10 +151,11 @@
   <ul>
     <li><b>Your sleep need</b> is your 90-day median sleep, kept between 7 and 9 hours. It's 8 hours until there are 14 nights.</li>
     <li><b>No wearable doesn't mean a higher score.</b> Missing overnight body data counts as a neutral 70, so people with and without a watch get comparable scores. The day is still marked as having no body data.</li>
-    <li><b>One reading never decides it.</b> A resting heart rate more than 12 bpm from your usual is treated as a bad reading and ignored. With no sleep and no check-in, the body part needs both HRV and resting heart rate, or the day is unavailable.</li>
+    <li><b>One reading never decides it.</b> A resting heart rate more than 12 bpm from your usual is treated as a bad reading and ignored, unless your HRV is down too (80% of normal or under): then your body really is off. With no sleep and no check-in, the body part needs both HRV and resting heart rate, or the day is unavailable.</li>
+    <li><b>A body under strain caps it.</b> When HRV is at 70% of its normal or under and resting heart rate is 8+ bpm over its normal on the same night, Capacity is capped at 30, however well you slept. My Day's headline says your body's under strain.</li>
     <li><b>HRV is compared like with like.</b> WHOOP and Fitbit report overnight RMSSD and Apple Health reports SDNN, and these can't be mixed. Each day uses a single kind, preferring the wearable.</li>
-    <li><b>It's provisional until last night's sleep syncs,</b> then recalculates, and locks at local midnight. With no sleep, no body data and no check-in, Capacity is unavailable. With only a check-in, it shows as "Based on your check-in".</li>
-    <li><b>No morning stress.</b> The stress score is built from sleep, HRV and heart rate, so including it would count last night twice.</li>
+    <li><b>It's provisional until last night's sleep syncs,</b> then recalculates, and locks once the day is over. With no sleep, no body data and no check-in, Capacity is unavailable. With only a check-in, it shows as "Based on your check-in".</li>
+    <li><b>No stress in it.</b> Stress was built from sleep, HRV and heart rate, so including it would have counted last night twice.</li>
   </ul>
 
   <div class="example">
@@ -190,6 +164,27 @@
     <p><b>Capacity</b> = (45 × 93 + 35 × 62 + 20 × 95) ÷ 100 = <b>83, High.</b></p>
     <p>If yesterday had been a big day, 3× your usual activity, it costs 70, which is more than Effort's 5, so Recovery is 30. The body part (62) isn't back at your normal, so it isn't halved.</p>
     <p><b>Capacity</b> = (45 × 93 + 35 × 62 + 20 × 30) ÷ 100 = <b>70, Moderate.</b></p>
+  </div>
+
+  <h3>During the day: Capacity left</h3>
+  <p>This morning's Capacity is the day's budget, on the same points scale as Demand and Effort. From then on the app shows what's left:</p>
+  <div class="formula">Left = this morning's Capacity − Effort so far
+By tonight = left − Demand still booked</div>
+  <p><b>What lowers it</b> is only Effort so far, priced as in the Points and Effort sections below:</p>
+  <ul>
+    <li><b>Events that have happened:</b> each clock hour's load ÷ 10, so a fully booked hour costs up to 10, and × 1.25 after your wrap-up time. It steps down by the hour: a 2:00–2:30 meeting shows as spent at 3:00.</li>
+    <li><b>Priorities you tick off:</b> a timed one in its slot; one with no time when you tick it (light 2, moderate 4, demanding 6). Unticking gives the points back.</li>
+    <li><b>Activity, whichever is biggest:</b> in-app workouts as they happen plus Health exercise minutes; or, with no exercise, active calories above your usual; or steps above your usual by this time of day. Up to 25.</li>
+  </ul>
+  <p><b>What doesn't lower it:</b> heart rate, HRV or how you feel during the day (your body counts once, in the morning number), and anything still booked, which lowers "by tonight" until it happens. Apart from unticking, it never goes back up during the day. The morning number itself can change once, when last night's sleep syncs.</p>
+  <ul>
+    <li><b>Where you see it:</b> Home's Capacity card (what's left, this morning's number against your usual, what shaped it, and last night's sleep, heart rate and steps; its arrow opens the day's line), My Day's ring (left, booked, spent), the Capacity widget, Lock Screen, Watch, Siri and the Live Activity, which step down through the rest of the day's plan between app updates ("41 left · 18 by tonight").</li>
+    <li><b>Short days:</b> when the plan asks for more than you've got, "by tonight" goes below 0 and shows as "Short by N", with ways to lighten the day.</li>
+    <li><b>What's stored:</b> history, trends, the weekly review and the burnout check keep the morning number.</li>
+  </ul>
+  <div class="example">
+    <div class="kicker">Example</div>
+    <p>Capacity is 82 this morning. By 2 PM you've had 3 hours of meetings (12), ticked off a moderate priority (4) and walked 3,000 more steps than you usually have by 2 PM (6): <b>60 left</b>. Two focused hours are still booked (11), so you'll have about <b>49 by tonight</b>.</p>
   </div>
 </section>
 
@@ -236,12 +231,13 @@
     <li>workouts planned in the calendar (0.2 points per minute unless the title says otherwise).</li>
   </ul>
   <p>Demand falls through the day and reaches about 0 once the last item is behind you. In the evening (past your wrap-up time, with nothing timed left) it shows <b>tomorrow's</b> expected Demand. A workout you log during the day doesn't change Demand: it already happened, so it counts as Effort.</p>
-  <h3>The morning comparison on My Day</h3>
+  <h3>The comparison on My Day</h3>
+  <p>Demand still ahead is compared with the Capacity you have left (at wake nothing is spent, so that's this morning's number):</p>
   <table>
-    <tr><th>Expected Demand vs Capacity</th><th>What My Day says</th></tr>
-    <tr><td>Demand at least 15 below Capacity</td><td>Room to spare</td></tr>
-    <tr><td>Within 15 either way</td><td>A full day</td></tr>
-    <tr><td>Demand more than 15 above Capacity</td><td>More than you've got: protect a break</td></tr>
+    <tr><th>Demand vs Capacity left</th><th>What My Day says</th></tr>
+    <tr><td>More than 25 below</td><td>Room to spare</td></tr>
+    <tr><td>Within 25 below</td><td>A full day</td></tr>
+    <tr><td>Above it</td><td>More than you've got ("Short by N"), with ways to lighten the day</td></tr>
   </table>
   <p class="note">Demand is calculated on the phone with the same formulas as the server, kept in step by shared test cases. It isn't stored on the server yet.</p>
 
@@ -251,7 +247,7 @@
   <div class="formula">Effort = mental points + physical points</div>
   <ul>
     <li><b>Mental:</b> the elapsed minutes of events (declined or cancelled events don't count), timed priorities completed, and priorities with no time completed today. Priorities left unfinished add nothing; the burnout check counts them separately.</li>
-    <li><b>Physical:</b> in-app workouts' minutes × intensity (light 0.1 for walks, yoga and stretching; vigorous 0.35 for runs, HIIT, cycling, rowing, swimming and boxing; moderate 0.2 for everything else), plus Health exercise minutes outside those workouts × 0.2. A 45-minute run is about 16 points. With no exercise, active calories above your 90-day median ÷ 50 count instead. Physical points are capped at 25 here; Capacity uses the uncapped load to spot big days.</li>
+    <li><b>Physical:</b> in-app workouts' minutes × intensity (light 0.1 for walks, yoga and stretching; vigorous 0.35 for runs, HIIT, cycling, rowing, swimming and boxing; moderate 0.2 for everything else), plus Health exercise minutes outside those workouts × 0.2. A 45-minute run is about 16 points. With no exercise, active calories above your 90-day median ÷ 50 count instead. <b>Steps</b> above your usual by that time of day count 2 points per 1,000 (about 10 minutes' walking), from 7 days of hourly steps; once counted they stay counted, so a big morning walk isn't undone when your usual catches up by evening. The physical points are whichever is bigger, steps or the rest, never both, so a run's steps don't count on top of the run. Physical points are capped at 25 here; Capacity uses the uncapped load (without steps) to spot big days, so a long walk is never a big day.</li>
   </ul>
   <p>Because the phone's record of the day can arrive late, the server keeps recalculating a day's Effort for 2 days after it ends, then locks it.</p>
   <h3>How it's shown</h3>
@@ -368,11 +364,11 @@
   <h3 style="margin-top:20pt">Where each score is calculated and stored</h3>
   <table>
     <tr><th>Score</th><th>Calculated</th><th>Stored</th></tr>
-    <tr><td>Stress</td><td>Vivordo's stress service</td><td>Daily metrics</td></tr>
+    <tr><td>Stress (retired)</td><td>Vivordo's stress service</td><td>Daily metrics (history kept)</td></tr>
     <tr><td>Capacity, Effort, Physical Health, burnout check, heart-rate load, training load</td><td>Vivordo's servers (Cloud Functions)</td><td>scores_daily/{day}</td></tr>
     <tr><td>Event reactions</td><td>On the phone</td><td>event_reactions/{day}, no titles</td></tr>
     <tr><td>Weekly review</td><td>On the phone, once a week</td><td>weekly_reviews/{Sunday}, no titles</td></tr>
-    <tr><td>Demand, Your Day words, Heart insight</td><td>On the phone</td><td>Not stored</td></tr>
+    <tr><td>Demand, Capacity left, Your Day words, Heart insight</td><td>On the phone</td><td>Not stored (the rest of today's Capacity path is shared with the widgets, Watch and Live Activity)</td></tr>
   </table>
 </section>
 

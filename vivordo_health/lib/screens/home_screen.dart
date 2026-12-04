@@ -315,6 +315,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   double _currentMoodScore = 75;
   String? _pendingMoodSync;
   double? _pendingMoodScoreSync;
+
+  /// Today's steps per clock hour (`steps.byHour`), for Capacity left.
+  List<Object?>? _todayStepsByHour;
   bool _isSavingMood = false;
   // _messageCopied removed — smart message card replaced with calendar
 
@@ -883,6 +886,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final sleepIsWhoop = sleepMap?['source'] == 'whoop';
         if (!loading) _refreshForNewSleep(sleepMap?['wakeTime']);
         final stepsMap = data?['steps'] as Map?;
+        _todayStepsByHour = stepsMap?['byHour'] as List?;
         final activeCaloriesMap = data?['active_calories'] as Map?;
         final exerciseTimeMap = data?['exercise_time'] as Map?;
         final moodMap = data?['mood'] as Map?;
@@ -2436,6 +2440,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       healthMinutes: healthMinutes,
       calories: calories,
       usualCalories: effortContext.usualCalories,
+      stepsByHour: _todayStepsByHour,
+      usualStepsByHour: effortContext.usualStepsByHour,
     );
     final effortSoFar = effort.soFar - effort.workoutSoFar + physical;
     final soFar = effortSoFarWord(
@@ -3186,6 +3192,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 .whereType<num>()
                 .firstOrNull
                 ?.toDouble(),
+        usualStepsByHour:
+            [
+                  todayScores.data(),
+                  for (final doc in scores.docs.reversed) doc.data(),
+                ]
+                .map((d) => (d?['effort'] as Map?)?['usualStepsByHour'])
+                .whereType<List>()
+                .firstOrNull,
       );
     } catch (error) {
       debugPrint('Home Effort context failed: $error');
@@ -4085,6 +4099,7 @@ class _EffortContext {
     this.workouts = const [],
     this.pastByHour = const {},
     this.usualCalories,
+    this.usualStepsByHour,
     this.sleepNeedHours,
     this.sleepSchedule,
   });
@@ -4102,6 +4117,9 @@ class _EffortContext {
   /// The server's usual active calories (today's Effort, else the latest),
   /// for the live "So far" when calories are the activity source.
   final double? usualCalories;
+
+  /// The server's usual steps by each hour (`effort.usualStepsByHour`).
+  final List<Object?>? usualStepsByHour;
 }
 
 class _ScheduleEvent {

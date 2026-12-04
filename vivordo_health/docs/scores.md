@@ -1,13 +1,25 @@
 # Daily scores: Capacity, Demand, Effort (design, v1)
 
-Status: proposed, not implemented. All numbers are starting values to tune
-against real histories. These are wellness estimates, not medical scores.
+Status: implemented (each section says when and where). All numbers are
+starting values to tune against real histories. These are wellness
+estimates, not medical scores.
 
 Lineup: **Capacity** (the energy you have today), **Demand** (what's still
-ahead), **Effort** (what the day took), **Stress** (live, unchanged) and
-**Heart** (long-term, unchanged), plus **Physical Health** (long-term, §7),
-which replaces Wellness. Sleep has no separate daily score: it is
-Capacity's main ingredient.
+ahead) and **Effort** (what the day took), plus **Physical Health**
+(long-term, §7), which replaces Wellness. Sleep has no separate daily
+score: it is Capacity's main ingredient. Heart was retired on 2026-10-03
+(its HRV and resting HR were already in Capacity).
+
+**Stress is being retired** (decided 2026-12-03): it repeated Capacity's
+sleep, HRV and resting heart rate, burnout no longer reads it, and it is
+the only score on an outside service. Capacity becomes Home's hero (§4,
+"Live during the day"). Rollout: hide it first (Home, Siri, Watch,
+widgets, AI prompts, paywall and onboarding copy), stop calling the
+service and keep the stored history; delete the code a release or two
+later. Until then, the Stress mentions below describe what is still in
+the app. One leftover to remove: the old on-device Capacity
+(`calculateDailyCapacity`, used by My Day only when there's no server
+Capacity) still gives Stress 35%.
 
 ## 1. Item points (shared by Demand and Effort)
 
@@ -199,6 +211,21 @@ stored, so they're a later upgrade):
 2. No exercise: active calories above your 90-day median (from 7 days of
    history) ÷ 50 kcal (a heavy day on your feet still counts).
 
+**Steps** (2026-12-04): steps above your usual by each hour, 2 points per
+1,000 (about 10 minutes' walking, the rate of Health exercise minutes).
+Your usual is the median of earlier days' running totals by each clock
+hour (`steps.byHour`, last 90 days, from 7 days of hourly steps); it's
+stored as `effort.usualStepsByHour` for the app. Once spent they stay
+spent: the points are the highest the extra has been so far, so a big
+morning walk still counts when the usual catches up in the evening. The
+physical points are **the bigger of** steps and the source above, never
+both, so a run's steps don't count on top of the run
+(`physicalSource: "steps"` when steps win). Apple Health's hours only:
+on days WHOOP counted more steps, the extra WHOOP steps don't count.
+Steps don't feed the big-day load (`physicalLoad`), so a long walk is
+never a big day. (Effort's formula version wasn't bumped for this: a
+bump would leave Recovery out for a week while 7 new days built up.)
+
 Physical points are capped at 25. In-app workouts and Health minutes
 don't overlap (the app already subtracts one from the other), so nothing
 is counted twice.
@@ -239,10 +266,12 @@ they are.
   `physicalLoad` used: in-app workouts at the hour they started, Health
   exercise minutes by `exercise_time.healthByHour` (written by the app's
   sync from the samples' hours; days synced before that use the
-  `active_calories.byHour` curve), and calories above the usual from the
-  hour the day's total passes it. Anything without a time goes at the end.
+  `active_calories.byHour` curve), calories above the usual from the
+  hour the day's total passes it, and steps in the hour they were taken.
+  Anything without a time goes at the end.
   Today's "So far" adds the activity Health has recorded so far by the
-  same rules (`physicalSoFar`, with the server's `effort.usualCalories`),
+  same rules (`physicalSoFar`, with the server's `effort.usualCalories`
+  and `effort.usualStepsByHour`),
   so a big walk reads "Heavier than usual", like the big-day headline.
   `functions/scripts/backfill_effort_by_hour.js` re-places the last 28
   days' `byHour` once (locked totals untouched).
@@ -401,7 +430,7 @@ assumed, not measured.
 **Why there is no morning stress:** the stress score is already built from
 sleep, HRV and resting heart rate, so including it counted last night
 twice (and, without a wearable, it adds little beyond sleep and mood).
-Stress stays its own live number. The check-in replaces it as the one
+Stress stayed its own live number until it was dropped (2026-12-03, see the top). The check-in replaces it as the one
 signal sensors can't measure. It is left out on days it isn't answered.
 
 **The daily check-in** is a one-line row on Home under the stress card
@@ -562,8 +591,7 @@ Changes from the current Capacity:
 the day's budget, on the same points scale as Demand and Effort. My Day's
 brief shows one ring, `capacityLeft` in `lib/src/utils/day_effort.dart`:
 - left = this morning's Capacity − Effort so far (counted as Home's Your
-  day counts it: events and priorities, workouts, Health activity by
-  `physicalSoFar`);
+  day counts it, below);
 - booked = Demand still ahead; free by tonight = left − booked (below 0:
   "Short by N", amber);
 - the headline, "Ways to lighten today" and words mode's Today's load
@@ -574,6 +602,33 @@ Demand). The stored Capacity, its history, the weekly review and burnout
 keep the morning value. The ring opens "Capacity today": what's left, why
 this morning's number (the breakdown above), planned Demand against the
 Effort each day took, where today's went and what's booked.
+**What lowers it during the day:** only Effort so far
+(`buildDayEffort` + `physicalSoFar`, the same points as §1 and §3):
+- **Events that have happened:** each clock hour's load (0–100) ÷ 10, so
+  a fully loaded hour costs up to 10; × 1.25 for the share after your
+  wrap-up time. It steps down per clock hour: a 2:00–2:30 meeting shows
+  as spent at 3:00.
+- **Priorities ticked off:** a timed one in its slot; an untimed one when
+  ticked (light 2, moderate 4, demanding 6). Unticking gives them back.
+- **Activity, the biggest of:** in-app workouts as they run (minutes ×
+  intensity) plus Health exercise minutes × 0.2; else active calories
+  above your usual ÷ 50; or steps above your usual by now, 2 per 1,000
+  (§3). Capped at 25.
+
+What doesn't lower it: heart rate, HRV, stress or how you feel during the
+day (the body counts once, in the morning number; a stress drain and
+recharge from rest are left until they can be checked against the next
+morning's Capacity), and anything still booked, which lowers "by tonight"
+until it happens. Apart from unticking, it never goes up during the day.
+The morning number itself can still change once, when last night's
+sleep syncs.
+
+**Home** (2026-12, with Stress retired; in progress): Capacity is the hero
+card, the same "left" as My Day's ring, with this morning's value against
+your usual, what shaped it, and last night's sleep, heart rate and steps
+(`lib/widgets/home_capacity_card.dart`). Its arrow opens the day's line:
+spent down to now, then a paler step at each hour still booked.
+
 My Day also sends the rest of today's path (`capacityLeftPath`: what's left
 at each point the plan reaches) to the Capacity widget, the Lock Screen
 sizes, the Watch Today screen and complication, and Siri, which step
@@ -958,7 +1013,7 @@ switched off), set in onboarding ("How do you want to see your scores?") or
 Settings → Preferences → Show score numbers, and shared by
 `ThemeController`. With it off, scores show as a sentence and a state chip
 (3-4 states), never as a number, ring or fill:
-- **Home:** stress becomes a sentence around the person's usual (the
+- **Home** (until Stress is retired, see the top): stress becomes a sentence around the person's usual (the
   stress service's `anchor`, else 50), with the bands set for a usual of 50
   and moved with it: under 30 "Calm", 30–44 "Calmer than usual", 45–59
   "Steady", 60–79 "Quite tense", 80+ "Very tense"; with its level (Low /

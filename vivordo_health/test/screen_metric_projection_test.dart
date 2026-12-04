@@ -20,12 +20,6 @@ void expectBrief(
   DailyBriefMetricsSummary expected,
 ) {
   expect(actual.sleep, expected.sleep);
-  expect(actual.capacity.score, expected.capacity.score);
-  expect(actual.capacity.label, expected.capacity.label);
-  expect(actual.capacity.availableSignals, expected.capacity.availableSignals);
-  expect(actual.capacityNote, expected.capacityNote);
-  expect(actual.stale, expected.stale);
-  expect(actual.stressTime, expected.stressTime);
   expect(actual.healthTime, expected.healthTime);
   expect(actual.priorNights, expected.priorNights);
   expect(actual.isFromCache, expected.isFromCache);

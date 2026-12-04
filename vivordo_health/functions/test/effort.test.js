@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const {hourlyLoads, computeEffort, effortInputsChanged, physicalLoad, loggedWorkouts} = require("../effort");
+const {hourlyLoads, computeEffort, effortInputsChanged, physicalLoad, loggedWorkouts, stepPoints, usualStepsByHour} = require("../effort");
 
 const MIN = 60000;
 const dayStart = Date.UTC(2026, 9, 1, 6); // midnight in Edmonton (MDT)
@@ -80,6 +80,39 @@ test("byHour counts calories above the usual from the hour the day passes it", (
   assert.equal(effort.byHour[9], 0);
   assert.equal(effort.byHour[10], 10);
   assert.equal(effort.byHour[23], 10);
+});
+
+// Same numbers as day_effort_test.dart's steps test (Dart parity).
+test("steps above the usual by now count, and stay spent", () => {
+  const hours = (pairs) => Array.from({length: 24}, (_, h) => pairs[h] ?? 0);
+  const everyHour = hours(Object.fromEntries(
+      Array.from({length: 12}, (_, i) => [8 + i, 500]))); // 6,000 a day
+  assert.equal(usualStepsByHour(Array(6).fill(everyHour)), null);
+  const usual = usualStepsByHour(Array(7).fill(everyHour));
+  assert.equal(usual[8], 500);
+  assert.equal(usual[23], 6000);
+  // A 5,000-step walk at 10 AM, then a quiet afternoon: 10 points, kept
+  // even though the day ends at the usual total.
+  const today = hours({8: 500, 9: 500, 10: 5500});
+  const steps = stepPoints(today, usual);
+  assert.equal(steps.points, 10);
+  assert.equal(steps.byHour[10], 10);
+  const effort = computeEffort({record: record([]), asOf: at(23),
+    stepsByHour: today, usualSteps: usual});
+  assert.equal(effort.physicalSource, "steps");
+  assert.equal(effort.physical, 10);
+  assert.equal(effort.byHour[9], 0);
+  assert.equal(effort.byHour[10], 10);
+  assert.deepEqual(effort.usualStepsByHour, usual);
+  // A run's own minutes count more than its steps: the bigger one, not both.
+  const run = computeEffort({record: record([]), asOf: at(23),
+    healthMinutes: 100, stepsByHour: today, usualSteps: usual});
+  assert.equal(run.physicalSource, "exercise");
+  assert.equal(run.physical, 20);
+  // No usual yet: steps don't count.
+  assert.equal(stepPoints(today, null).points, 0);
+  assert.equal(effortInputsChanged({steps: {byHour: everyHour}},
+      {steps: {byHour: today}}), true);
 });
 
 test("Effort recalculates when Health's hours change", () => {

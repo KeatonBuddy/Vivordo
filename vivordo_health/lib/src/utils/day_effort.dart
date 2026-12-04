@@ -470,13 +470,16 @@ CapacityLeft capacityLeft({
 
 /// Today's activity Effort so far, by the server's rules (physicalLoad in
 /// functions/effort.js): in-app workouts plus Health exercise minutes × 0.2,
-/// else active calories above the usual ÷ 50; capped at 25. Whatever Health
-/// has recorded has already happened, so this is the activity "by now".
+/// else active calories above the usual ÷ 50; or [stepPoints] when that's
+/// bigger; capped at 25. Whatever Health has recorded has already
+/// happened, so this is the activity "by now".
 double physicalSoFar({
   required double workoutPoints,
   double? healthMinutes,
   double? calories,
   double? usualCalories,
+  List<Object?>? stepsByHour,
+  List<Object?>? usualStepsByHour,
 }) {
   final exercise = workoutPoints + (healthMinutes ?? 0) * 0.2;
   final points = exercise > 0
@@ -484,7 +487,27 @@ double physicalSoFar({
       : calories != null && usualCalories != null
       ? math.max(0.0, calories - usualCalories) / 50
       : 0.0;
-  return math.min(25.0, points);
+  return math.min(
+    25.0,
+    math.max(points, stepPoints(stepsByHour, usualStepsByHour)),
+  );
+}
+
+/// Effort points from steps above your usual by each hour, 2 per 1,000,
+/// as functions/effort.js stepPoints: once spent they stay spent, even when
+/// the usual catches up later. [usualByHour] is the server's
+/// `effort.usualStepsByHour` (running totals); 0 without it.
+double stepPoints(List<Object?>? byHour, List<Object?>? usualByHour) {
+  bool valid(List<Object?>? v) =>
+      v != null && v.length == 24 && v.every((x) => x is num && x >= 0);
+  if (!valid(byHour) || !valid(usualByHour)) return 0;
+  var steps = 0.0;
+  var points = 0.0;
+  for (var h = 0; h < 24; h++) {
+    steps += byHour![h]! as num;
+    points = math.max(points, (steps - (usualByHour![h]! as num)) * 0.002);
+  }
+  return points;
 }
 
 /// Your usual Effort by this time of day, the median of earlier days'

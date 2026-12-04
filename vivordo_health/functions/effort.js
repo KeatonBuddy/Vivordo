@@ -32,6 +32,55 @@ const median = (values) => {
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
+const validHours = (v) => Array.isArray(v) && v.length === 24 &&
+  v.every((x) => finite(x) && x >= 0);
+
+// Steps above your usual by that time of day: 2 points per 1,000 (about
+// 10 minutes' walking, Health exercise minutes' rate). Needs 7 earlier
+// days with hourly steps.
+const STEP_POINTS = 0.002;
+const MIN_STEP_DAYS = 7;
+
+/**
+ * Your usual steps by the end of each clock hour: the median of earlier
+ * days' running totals, or null under MIN_STEP_DAYS days.
+ * @param {Array<number[]|null>} pastByHour Earlier days' steps.byHour.
+ * @return {number[]|null} 24 running totals.
+ */
+function usualStepsByHour(pastByHour) {
+  const days = pastByHour.filter((h) => validHours(h) &&
+    h.some((x) => x > 0)).map((h) => {
+    let sum = 0;
+    return h.map((x) => sum += x);
+  });
+  if (days.length < MIN_STEP_DAYS) return null;
+  return days[0].map((_, h) => Math.round(median(days.map((d) => d[h]))));
+}
+
+/**
+ * Effort points from steps above the usual by each hour. Once spent they
+ * stay spent: the usual catching up later in the day doesn't give them
+ * back. ponytail: Apple Health's hours only, so on days WHOOP counted more
+ * steps the extra WHOOP steps don't count.
+ * @param {number[]|null} todayByHour Today's steps per clock hour.
+ * @param {number[]|null} usual usualStepsByHour.
+ * @return {object} {points, byHour: points added in each clock hour}.
+ */
+function stepPoints(todayByHour, usual) {
+  const byHour = Array(24).fill(0);
+  if (!validHours(todayByHour) || !validHours(usual)) {
+    return {points: 0, byHour};
+  }
+  let steps = 0;
+  let points = 0;
+  todayByHour.forEach((x, h) => {
+    steps += x;
+    const next = Math.max(points, (steps - usual[h]) * STEP_POINTS);
+    byHour[h] = next - points;
+    points = next;
+  });
+  return {points, byHour};
+}
 
 // The continuous-run ramp integrated exactly: nothing for 60 minutes, then
 // rising to +5 at 120 minutes (docs/calendar_load.md).
@@ -209,12 +258,14 @@ function physicalLoad({workouts = [], healthMinutes = null,
  *   clock hour (24 values), when the app recorded them.
  * @param {number[]|null} input.caloriesByHour Active calories per local
  *   clock hour (24 values).
+ * @param {number[]|null} input.stepsByHour Steps per local clock hour.
+ * @param {number[]|null} input.usualSteps usualStepsByHour.
  * @param {number} input.asOf Now (ms): events count only once they happen.
  * @return {object|null} The Effort record, or null without a day record.
  */
 function computeEffort({record, workouts = [], healthMinutes = null,
   activeCalories = null, usualCalories = null, healthMinutesByHour = null,
-  caloriesByHour = null, asOf}) {
+  caloriesByHour = null, stepsByHour = null, usualSteps = null, asOf}) {
   const dayStart = ms(record?.dayStart);
   const dayEnd = ms(record?.dayEnd);
   if (dayStart === null || dayEnd === null) return null;
@@ -275,8 +326,12 @@ function computeEffort({record, workouts = [], healthMinutes = null,
   const exercisePoints = (finite(healthMinutes) ? healthMinutes : 0) * 0.2;
   const load = physicalLoad({workouts, healthMinutes, activeCalories,
     usualCalories});
-  const physicalSource = load.source;
-  const physical = Math.min(PHYSICAL_CAP, load.points);
+  // Steps above the usual, or the activity above, whichever is bigger, so
+  // a run's steps don't count on top of the run.
+  const steps = stepPoints(stepsByHour, usualSteps);
+  const fromSteps = steps.points > load.points;
+  const physicalSource = fromSteps ? "steps" : load.source;
+  const physical = Math.min(PHYSICAL_CAP, Math.max(load.points, steps.points));
 
   // Running total at the end of each hour of the day, for "usual by this
   // time of day" on Home. Untimed priorities count when ticked off. Activity
@@ -291,15 +346,21 @@ function computeEffort({record, workouts = [], healthMinutes = null,
   // ponytail: clock hour h is the h-th hour after midnight, so activity on
   // the two daylight-saving days lands an hour off.
   const clockHour = (h) => hourOf(dayStart + h * HOUR);
-  const validHours = (v) => Array.isArray(v) && v.length === 24 &&
-    v.every((x) => finite(x) && x >= 0);
   const placed = hours.map(() => 0);
   const spread = (points, weights) => {
     const total = validHours(weights) ? weights.reduce((a, b) => a + b, 0) : 0;
     if (!(total > 0)) return;
     weights.forEach((w, h) => placed[clockHour(h)] += points * w / total);
   };
-  if (physicalSource === "exercise") {
+  if (fromSteps) {
+    let before = 0;
+    let sum = 0;
+    steps.byHour.forEach((points, h) => {
+      sum = Math.min(PHYSICAL_CAP, sum + points);
+      placed[clockHour(h)] += sum - before;
+      before = sum;
+    });
+  } else if (physicalSource === "exercise") {
     const scale = physical / (workoutPoints + exercisePoints);
     for (const [t, points] of workoutAt) placed[hourOf(t)] += points * scale;
     spread(exercisePoints * scale, validHours(healthMinutesByHour) &&
@@ -329,6 +390,8 @@ function computeEffort({record, workouts = [], healthMinutes = null,
     physicalSource,
     // For Home's live "So far" when calories are the source.
     usualCalories: finite(usualCalories) ? Math.round(usualCalories) : null,
+    // For the app's live steps: your usual running total by each hour.
+    usualStepsByHour: validHours(usualSteps) ? usualSteps : null,
     version: VERSION,
     busyMinutes: Math.round(totals.busy),
     afterHoursMinutes: Math.round(totals.after),
@@ -372,7 +435,7 @@ async function effortFor(db, uid, day, now = new Date()) {
     const metrics = await user.collection("metrics_daily")
         .where(FieldPath.documentId(), ">=", start)
         .where(FieldPath.documentId(), "<=", day)
-        .select("active_calories", "exercise_time")
+        .select("active_calories", "exercise_time", "steps")
         .get();
     const today = metrics.docs.find((d) => d.id === day)?.data();
     const logged = await user.collection("recent_activities")
@@ -397,6 +460,9 @@ async function effortFor(db, uid, day, now = new Date()) {
       activeCalories: today?.active_calories?.sum ?? null,
       healthMinutesByHour: today?.exercise_time?.healthByHour ?? null,
       caloriesByHour: today?.active_calories?.byHour ?? null,
+      stepsByHour: today?.steps?.byHour ?? null,
+      usualSteps: usualStepsByHour(metrics.docs.filter((d) => d.id < day)
+          .map((d) => d.data().steps?.byHour ?? null)),
       usualCalories: pastCalories.length >= 7 ? median(pastCalories) : null,
       asOf: now.getTime(),
     });
@@ -463,7 +529,7 @@ async function refreshEffort(db, uid, day, timestamp, now = new Date(),
  */
 function effortInputsChanged(before, after) {
   const hours = (doc) => JSON.stringify([doc?.exercise_time?.healthByHour,
-    doc?.active_calories?.byHour]);
+    doc?.active_calories?.byHour, doc?.steps?.byHour]);
   // workoutMinutes: a logged activity (a tracked workout has its own
   // trigger, so this re-runs those too; it's the same result).
   return before?.exercise_time?.healthSum !== after?.exercise_time?.healthSum ||
@@ -474,7 +540,8 @@ function effortInputsChanged(before, after) {
 }
 
 module.exports = {
-  VERSION, hourlyLoads, workoutIntensity, physicalLoad, loggedWorkouts,
+  VERSION, hourlyLoads, stepPoints, usualStepsByHour, workoutIntensity,
+  physicalLoad, loggedWorkouts,
   computeEffort,
   effortFor, refreshEffort, effortInputsChanged,
 };

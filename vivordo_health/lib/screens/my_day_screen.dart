@@ -276,6 +276,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                   ?.toDouble(),
           calories: ((today?['active_calories'] as Map?)?['sum'] as num?)
               ?.toDouble(),
+          stepsByHour: (today?['steps'] as Map?)?['byHour'] as List?,
         );
         return metrics.summarize(DateTime.now());
       }),
@@ -360,7 +361,8 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   /// Your day counts it): today's workouts and usual calories, and Health's
   /// exercise minutes and active calories so far.
   TodayEffortContext? _effortContext;
-  ({double? healthMinutes, double? calories})? _todayActivity;
+  ({double? healthMinutes, double? calories, List<Object?>? stepsByHour})?
+  _todayActivity;
 
   /// A light tap when today's Capacity locks in with last night's sleep,
   /// as the number settles on screen. Hidden updates publish when the tab
@@ -709,6 +711,8 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       healthMinutes: _todayActivity?.healthMinutes,
       calories: _todayActivity?.calories,
       usualCalories: _effortContext?.usualCalories,
+      stepsByHour: _todayActivity?.stepsByHour,
+      usualStepsByHour: _effortContext?.usualStepsByHour,
     );
     return (total: day.soFar - day.workoutSoFar + physical, physical: physical);
   }
@@ -794,8 +798,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       now,
       timed,
       priorities.data!,
-      _capacitySnapshot.value.data?.score ??
-          _briefSnapshot.value.data?.capacity.score,
+      _capacitySnapshot.value.data?.score,
     );
     final live = plan.live;
     if (live == null) return;
@@ -1694,10 +1697,6 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     builder: (context, snapshot, _) {
       final summary = snapshot.data;
       final sleep = summary?.sleep;
-      final capacity = summary?.capacity;
-      final capacityNote = summary?.capacityNote ?? 'Still learning your usual';
-      final stale = summary?.stale ?? true;
-      final stressTime = summary?.stressTime;
       final healthTime = summary?.healthTime;
       final now = DateTime.now();
       final calendarReady = !_isLoading && _calendarLoadError == null;
@@ -1714,11 +1713,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           ]),
           builder: (context, _) {
             final priorities = _prioritySnapshot.value;
-            // ponytail: falls back to the old on-device Capacity until
-            // computeDailyCapacity is deployed and backfilled; remove the
-            // fallback (and calculateDailyCapacity) after the rollout.
+            // Capacity comes only from the server (functions/capacity.js);
+            // without it the ring shows its empty state, never a guess.
             final server = serverSnapshot.data;
-            final capacityScore = server?.score ?? capacity?.score;
+            final capacityScore = server?.score;
             final beforeSleep =
                 capacityScore == null &&
                 beforeTonightsSleep(
@@ -1733,7 +1731,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                     sleepRecorded: sleep != null,
                     tracksSleep: (summary?.priorNights ?? 0) > 0,
                   );
-            final capacityStale = server != null ? server.provisional : stale;
+            final capacityStale = server?.provisional ?? false;
             final briefEvents = timedEvents
                 .map(
                   (e) => BriefCommitment(
@@ -2006,9 +2004,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                           ? 'Your usual'
                           : recovering
                           ? 'Recovering'
-                          : server != null
-                          ? server.note
-                          : capacityEmpty?.label ?? capacityNote,
+                          : server?.note ?? capacityEmpty?.label ?? '',
                       capacityEmptyIcon: capacityEmpty?.icon,
                       capacityLeft: live,
                       // The day's first look at a Capacity that has last
@@ -2098,9 +2094,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                           : capacityEmpty?.footer ??
                                 (!capacityStale
                                     ? 'Available data'
-                                    : server != null
-                                    ? "Waiting for last night's sleep"
-                                    : "Health data hasn't synced recently"),
+                                    : "Waiting for last night's sleep"),
                       words: energyWords == null || loadWords == null
                           ? null
                           : (
@@ -2132,11 +2126,6 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                             '${timeLabel(healthTime)}.',
                             icon: CupertinoIcons.heart,
                           ),
-                          AppleInfoItem(
-                            'Stress calculated',
-                            '${timeLabel(stressTime)}.',
-                            icon: CupertinoIcons.waveform_path,
-                          ),
                           if (summary?.isFromCache == true)
                             const AppleInfoItem(
                               'Health data',
@@ -2152,7 +2141,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
                             'Capacity',
                             server != null
                                 ? 'This morning\'s Capacity is the day\'s budget; during the day the ring counts down by the Effort so far, and what\'s booked is the Demand still ahead. It compares last night\'s sleep with what you usually need, overnight HRV and resting heart rate with your normal, and how heavy yesterday was. A day of at least twice your usual activity lowers it for the next 3 days, less if your body has already recovered. It\'s compared with your usual after 7 days.${server.bodyNote == null ? '' : ' ${server.bodyNote}'}'
-                                : 'Uses sleep and stress, not raw heart rate. Comparisons need 7 days with matching inputs and stress readings at a similar time of day.',
+                                : 'Shows once last night\'s sleep, your overnight heart data or the morning check-in is in.',
                             icon: CupertinoIcons.battery_75_percent,
                           ),
                           const AppleInfoItem(
