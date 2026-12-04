@@ -99,11 +99,34 @@ void main() {
     // No heart rate for this event, and no trend: neither section shows.
     expect(find.text('Heart rate'), findsNothing);
     expect(find.text('Trends'), findsNothing);
+    // It's over: nobody left to invite.
+    expect(find.text('Invite Friends'), findsNothing);
 
     await tester.ensureVisible(find.text('Edit Event'));
     await tester.tap(find.text('Edit Event'));
     await tester.pumpAndSettle();
     expect(action, CalendarEventSummaryAction.edit);
+  });
+
+  testWidgets('an event still to come offers Invite Friends', (tester) async {
+    final start = DateTime.now().add(const Duration(days: 2));
+    await open(
+      tester,
+      CalendarEventSummaryData(
+        title: 'Dinner',
+        start: start,
+        end: start.add(const Duration(hours: 2)),
+        isAllDay: false,
+        isRecurring: false,
+        color: Colors.blue,
+        calendarName: 'Google Calendar',
+        canEdit: true,
+      ),
+    );
+    await tester.ensureVisible(find.text('Invite Friends'));
+    await tester.tap(find.text('Invite Friends'));
+    await tester.pumpAndSettle();
+    expect(action, CalendarEventSummaryAction.invite);
   });
 
   testWidgets('a finished event shows its heart rate and trends', (

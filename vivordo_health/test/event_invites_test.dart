@@ -118,6 +118,33 @@ void main() {
     expect(selected, ['j']);
   });
 
+  testWidgets('friends already invited are listed, not offered', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        InviteFriendsSection(
+          selected: const [],
+          invited: const {'m': 'maya.k'},
+          friends: Stream.value([
+            const CircleProfile(
+              uid: 'm',
+              username: 'maya.k',
+              friendCode: '',
+              bio: '',
+            ),
+          ]),
+          onChanged: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Already invited: maya.k'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'may');
+    await tester.pump();
+    expect(find.text('No friends match “may”.'), findsOneWidget);
+  });
+
   testWidgets('no friends, no invite section', (tester) async {
     await tester.pumpWidget(
       _app(

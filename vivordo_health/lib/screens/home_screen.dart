@@ -3456,8 +3456,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (!mounted || action == null) return;
-    if (action == CalendarEventSummaryAction.edit) {
-      await _editReachableEvent(event);
+    if (action != CalendarEventSummaryAction.delete) {
+      await _editReachableEvent(
+        event,
+        invite: action == CalendarEventSummaryAction.invite,
+      );
       return;
     }
     final scope = await confirmEventDelete(
@@ -3482,31 +3485,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _editReachableEvent(gcal.Event event) async {
-    final result = await showEditCalendarEventSheet(context, event: event);
+  Future<void> _editReachableEvent(
+    gcal.Event event, {
+    bool invite = false,
+  }) async {
+    final result = await showEditCalendarEventSheet(
+      context,
+      event: event,
+      inviteOnly: invite,
+    );
     if (result == null || !mounted) return;
     try {
-      if (result.action == CalendarEventEditAction.delete) {
-        await CalendarService.deleteEvent(event, scope: result.scope);
-      } else {
-        final draft = result.draft!;
-        await CalendarService.updateEvent(
-          event,
-          title: draft.title,
-          start: draft.start,
-          end: draft.end,
-          recurrence: result.recurrenceChanged ? draft.recurrence : null,
-          calendarId: draft.calendarId,
-          isAllDay: draft.isAllDay,
-          allEvents: result.scope == EventScope.allEvents,
-        );
-      }
+      final message = await applyEventEdit(event, result);
       _refreshHomeCalendarCards();
-      _showHomeCalendarMessage(
-        result.action == CalendarEventEditAction.delete
-            ? 'Event deleted.'
-            : 'Event updated.',
-      );
+      _showHomeCalendarMessage(message);
     } catch (error) {
       debugPrint('Update calendar event failed: $error');
       _showHomeCalendarMessage(

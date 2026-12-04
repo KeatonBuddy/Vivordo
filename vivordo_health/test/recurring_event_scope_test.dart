@@ -50,6 +50,8 @@ void main() {
     tester,
   ) async {
     await openOccurrence(tester);
+    // Unchanged, Save asks nothing; a change asks.
+    await tester.enterText(find.byType(TextField).first, 'Gym, legs');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Edit repeating event'), findsOneWidget);

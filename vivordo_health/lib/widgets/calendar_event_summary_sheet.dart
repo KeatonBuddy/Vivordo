@@ -36,7 +36,7 @@ const _bandLabels = {
   HeartBand.wellAbove: 'Well above usual',
 };
 
-enum CalendarEventSummaryAction { edit, delete }
+enum CalendarEventSummaryAction { edit, invite, delete }
 
 class CalendarEventSummaryData {
   const CalendarEventSummaryData({
@@ -523,6 +523,39 @@ class _CalendarEventSummarySheetState
                         ),
                       ),
                     ),
+                    // A series runs on; the sheet itself checks its end.
+                    if (_event.canEdit &&
+                        (_event.isRecurring ||
+                            _event.end.isAfter(DateTime.now()))) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: FilledButton.icon(
+                          onPressed: () => Navigator.pop(
+                            context,
+                            CalendarEventSummaryAction.invite,
+                          ),
+                          icon: const Icon(CupertinoIcons.person_add),
+                          label: const Text(
+                            'Invite Friends',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _summaryPurple.withValues(
+                              alpha: .12,
+                            ),
+                            foregroundColor: _summaryPurple,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     if (_event.canEdit) ...[
                       const SizedBox(height: 12),
                       Center(

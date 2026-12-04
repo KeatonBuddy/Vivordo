@@ -487,6 +487,14 @@ class EventInviteService {
   }
 
   /// After you edit an event you invited friends to, their invite follows.
+  /// Friends already on an invite you sent for [eventId] (a one-off, or a
+  /// series' id), by uid with their name, so they aren't invited twice.
+  static Future<Map<String, String>> invitedTo(String? eventId) async => {
+    for (final doc in await _sentFor(eventId))
+      for (final uid in [...?(doc.data()['recipientUids'] as List?)])
+        '$uid': '${(doc.data()['recipientNames'] as Map?)?[uid] ?? 'A friend'}',
+  };
+
   static Future<void> senderEventChanged(gcal.Event event) async {
     final start = event.start?.dateTime ?? event.start?.date;
     final end = event.end?.dateTime ?? event.end?.date;

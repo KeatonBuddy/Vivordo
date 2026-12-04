@@ -8,6 +8,7 @@ import 'package:vivordo_health/screens/circle_screen.dart'
     show CirclePersonAvatar;
 import 'package:vivordo_health/src/services/calendar_service.dart';
 import 'package:vivordo_health/src/services/circle_profile_service.dart';
+import 'package:vivordo_health/src/services/event_invite_service.dart';
 import 'package:vivordo_health/src/utils/event_repeat.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 import 'package:vivordo_health/widgets/vivordo_time_picker.dart';
@@ -91,17 +92,74 @@ class CalendarEventEditResult {
     this.draft, {
     required this.recurrenceChanged,
     this.scope = EventScope.thisEvent,
+    this.changed = true,
   }) : action = CalendarEventEditAction.save;
 
   const CalendarEventEditResult.delete({this.scope = EventScope.thisEvent})
     : action = CalendarEventEditAction.delete,
       draft = null,
-      recurrenceChanged = false;
+      recurrenceChanged = false,
+      changed = false;
 
   final CalendarEventEditAction action;
   final CalendarEventDraft? draft;
   final bool recurrenceChanged;
   final EventScope scope;
+
+  /// False when only friends were invited: the event itself stays as is.
+  final bool changed;
+}
+
+/// Saves [result] from [showEditCalendarEventSheet] to [event], then
+/// invites the friends it added. Returns the message to show.
+Future<String> applyEventEdit(
+  gcal.Event event,
+  CalendarEventEditResult result,
+) async {
+  if (result.action == CalendarEventEditAction.delete) {
+    await CalendarService.deleteEvent(event, scope: result.scope);
+    return 'Event deleted.';
+  }
+  final draft = result.draft!;
+  if (result.changed) {
+    await CalendarService.updateEvent(
+      event,
+      title: draft.title,
+      start: draft.start,
+      end: draft.end,
+      recurrence: result.recurrenceChanged ? draft.recurrence : null,
+      calendarId: draft.calendarId,
+      isAllDay: draft.isAllDay,
+      allEvents: result.scope == EventScope.allEvents,
+    );
+  }
+  final invitees = draft.inviteeUids;
+  if (invitees.isEmpty) return 'Event updated.';
+  final updated = result.changed ? 'Event updated and ' : '';
+  try {
+    // A new invite on the same event: edits and cancels already follow
+    // every invite sent for it. A series is invited from this occurrence on.
+    await EventInviteService.send(
+      title: draft.title,
+      start: draft.start,
+      end: draft.end,
+      allDay: draft.isAllDay,
+      recipientUids: invitees,
+      senderEventId: event.recurringEventId ?? event.id,
+      recurrence: draft.recurrence == 'none' ? null : draft.recurrence,
+    );
+    final invited = invitees.length == 1
+        ? 'your friend invited.'
+        : '${invitees.length} friends invited.';
+    return result.changed
+        ? '$updated$invited'
+        : '${invited[0].toUpperCase()}${invited.substring(1)}';
+  } catch (error) {
+    debugPrint('Event invites not sent: $error');
+    return result.changed
+        ? "Event updated, but the invites couldn't be sent."
+        : "The invites couldn't be sent. Try again.";
+  }
 }
 
 const _scopeLabels = {
@@ -195,9 +253,13 @@ Widget addCalendarEventForm({
   titleController: titleController,
 );
 
+/// [inviteOnly]: just the friend picker, for the event card's Invite
+/// Friends; it saves as a [CalendarEventEditResult] that leaves the event
+/// as is.
 Future<CalendarEventEditResult?> showEditCalendarEventSheet(
   BuildContext context, {
   required gcal.Event event,
+  bool inviteOnly = false,
 }) async {
   final start =
       event.start?.dateTime?.toLocal() ?? event.start?.date?.toLocal();
@@ -213,6 +275,47 @@ Future<CalendarEventEditResult?> showEditCalendarEventSheet(
     }
     if (!context.mounted) return null;
   }
+  // Friends can join until the event (or its series) is over.
+  Map<String, String>? invited;
+  final over = repeating
+      ? EventRepeat.parse(series?.recurrence).until?.isBefore(DateTime.now()) ??
+            false
+      : !end.isAfter(DateTime.now());
+  if (!over && Firebase.apps.isNotEmpty) {
+    try {
+      invited = await EventInviteService.invitedTo(
+        event.recurringEventId ?? event.id,
+      );
+    } catch (error) {
+      debugPrint('Invited friends not loaded: $error');
+    }
+    if (!context.mounted) return null;
+  }
+  final allDay = event.start?.dateTime == null;
+  final repeat = EventRepeat.parse(series?.recurrence ?? event.recurrence);
+  if (inviteOnly) {
+    if (invited == null) return null;
+    return showDialog<CalendarEventEditResult>(
+      context: context,
+      useRootNavigator: true,
+      barrierColor: Colors.black.withValues(alpha: .72),
+      builder: (_) => _InviteToEventDialog(
+        invited: invited!,
+        title: event.summary ?? 'Untitled event',
+        when: _whenLabel(start, end, allDay, repeat),
+        draft: (invitees) => CalendarEventDraft(
+          title: event.summary ?? 'Untitled event',
+          date: DateUtils.dateOnly(start),
+          startTime: TimeOfDay.fromDateTime(start),
+          endTime: TimeOfDay.fromDateTime(end),
+          isAllDay: allDay,
+          recurrence: repeat.recurrence(allDay: allDay),
+          calendarId: CalendarService.calendarIdForEvent(event) ?? 'primary',
+          inviteeUids: invitees,
+        ),
+      ),
+    );
+  }
 
   return showModalBottomSheet<CalendarEventEditResult>(
     context: context,
@@ -225,13 +328,124 @@ Future<CalendarEventEditResult?> showEditCalendarEventSheet(
       initialStart: start,
       initialEnd: end,
       initialTitle: event.summary ?? '',
-      initialIsAllDay: event.start?.dateTime == null,
-      initialRepeat: EventRepeat.parse(series?.recurrence ?? event.recurrence),
+      initialIsAllDay: allDay,
+      initialRepeat: repeat,
       repeating: repeating,
       initialCalendarId: CalendarService.calendarIdForEvent(event),
       isEditing: true,
+      invited: invited,
     ),
   );
+}
+
+/// "Wed, Dec 9 · 3:30–4:30 PM", with "· Repeats" for a series.
+String _whenLabel(DateTime start, DateTime end, bool allDay, EventRepeat r) {
+  final day = DateFormat('EEE, MMM d').format(start);
+  final time = allDay
+      ? 'All day'
+      : '${DateFormat.jm().format(start)}–${DateFormat.jm().format(end)}';
+  return r.repeats ? '$day · $time · Repeats' : '$day · $time';
+}
+
+/// The event card's Invite Friends: who to invite, then Send. A centred
+/// dialog; it rises with the keyboard.
+class _InviteToEventDialog extends StatefulWidget {
+  const _InviteToEventDialog({
+    required this.invited,
+    required this.title,
+    required this.when,
+    required this.draft,
+  });
+
+  final Map<String, String> invited;
+  final String title;
+  final String when;
+  final CalendarEventDraft Function(List<String> invitees) draft;
+
+  @override
+  State<_InviteToEventDialog> createState() => _InviteToEventDialogState();
+}
+
+class _InviteToEventDialogState extends State<_InviteToEventDialog> {
+  List<String> _invitees = const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vivordoColors;
+    return DiscardChangesGuard(
+      dirty: _invitees.isNotEmpty,
+      child: Dialog(
+        backgroundColor: colors.card,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: colors.textPrimary.withValues(alpha: .18)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 6),
+            AppleSheetBar(
+              title: const Text('Invite Friends'),
+              doneLabel: 'Send',
+              onDone: _invitees.isEmpty
+                  ? null
+                  : () => Navigator.pop(
+                      context,
+                      CalendarEventEditResult.save(
+                        widget.draft(_invitees),
+                        recurrenceChanged: false,
+                        changed: false,
+                      ),
+                    ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 10, 22, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.when,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 15,
+                      ),
+                    ),
+                    InviteFriendsSection(
+                      invited: widget.invited,
+                      selected: _invitees,
+                      onChanged: (uids) => setState(() => _invitees = uids),
+                      whenEmpty: Padding(
+                        padding: const EdgeInsets.only(top: 22),
+                        child: Text(
+                          'Add friends in Circle to invite them to events.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 enum _RepeatOption {
@@ -280,6 +494,7 @@ class _AddCalendarEventSheet extends StatefulWidget {
     this.initialCalendarId,
     this.isEditing = false,
     this.repeating = false,
+    this.invited,
     this.header,
     this.titleController,
   });
@@ -296,6 +511,10 @@ class _AddCalendarEventSheet extends StatefulWidget {
   final EventRepeat initialRepeat;
   final String? initialCalendarId;
   final bool isEditing;
+
+  /// Editing: friends already invited, by uid with their name. Null when
+  /// friends can't be invited (the event is over, or offline).
+  final Map<String, String>? invited;
 
   @override
   State<_AddCalendarEventSheet> createState() => _AddCalendarEventSheetState();
@@ -322,8 +541,8 @@ class _AddCalendarEventSheetState extends State<_AddCalendarEventSheet> {
   List<String> _inviteeUids = const [];
 
   /// Invites go out with new events, one-off or repeating (one answer covers
-  /// the whole series).
-  bool get _canInvite => !widget.isEditing;
+  /// the whole series), and from events still to come.
+  bool get _canInvite => !widget.isEditing || widget.invited != null;
 
   /// What the form held when it opened; any difference asks before closing.
   late final List<Object?> _initialValues;
@@ -557,6 +776,21 @@ class _AddCalendarEventSheetState extends State<_AddCalendarEventSheet> {
     );
     if (!widget.isEditing) {
       Navigator.pop(context, draft);
+      return;
+    }
+    // Only friends added: nothing to ask, and the event stays as is.
+    if (listEquals(
+      _values.sublist(0, _values.length - 1),
+      _initialValues.sublist(0, _initialValues.length - 1),
+    )) {
+      Navigator.pop(
+        context,
+        CalendarEventEditResult.save(
+          draft,
+          recurrenceChanged: false,
+          changed: false,
+        ),
+      );
       return;
     }
     final scope = widget.repeating
@@ -803,6 +1037,7 @@ class _AddCalendarEventSheetState extends State<_AddCalendarEventSheet> {
                     ],
                     if (_canInvite)
                       InviteFriendsSection(
+                        invited: widget.invited ?? const {},
                         selected: _inviteeUids,
                         onChanged: (uids) =>
                             setState(() => _inviteeUids = uids),
@@ -1262,9 +1497,16 @@ class InviteFriendsSection extends StatefulWidget {
     super.key,
     required this.selected,
     required this.onChanged,
+    this.invited = const {},
     this.friends,
+    this.whenEmpty = const SizedBox.shrink(),
   });
 
+  /// Shown instead when you have no Circle friends.
+  final Widget whenEmpty;
+
+  /// Already invited, by uid with their name: listed, not offered again.
+  final Map<String, String> invited;
   final List<String> selected;
   final ValueChanged<List<String>> onChanged;
 
@@ -1313,7 +1555,7 @@ class _InviteFriendsSectionState extends State<InviteFriendsSection> {
       builder: (context, snapshot) {
         final friends = [...?snapshot.data]
           ..sort((a, b) => a.username.compareTo(b.username));
-        if (friends.isEmpty) return const SizedBox.shrink();
+        if (friends.isEmpty) return widget.whenEmpty;
         final chosen = [
           for (final friend in friends)
             if (widget.selected.contains(friend.uid)) friend,
@@ -1327,6 +1569,7 @@ class _InviteFriendsSectionState extends State<InviteFriendsSection> {
                 : [
                     for (final friend in friends)
                       if (!widget.selected.contains(friend.uid) &&
+                          !widget.invited.containsKey(friend.uid) &&
                           friend.username.toLowerCase().contains(query))
                         friend,
                   ].take(_maxMatches).toList();
@@ -1348,6 +1591,13 @@ class _InviteFriendsSectionState extends State<InviteFriendsSection> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                if (widget.invited.isNotEmpty) ...[
+                  Text(
+                    'Already invited: ${widget.invited.values.join(', ')}',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 14),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (chosen.isNotEmpty) ...[
                   Wrap(
                     spacing: 8,

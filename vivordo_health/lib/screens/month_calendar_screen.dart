@@ -187,6 +187,9 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
       case CalendarEventSummaryAction.edit:
         await _editGoogleEvent(event.event);
         return;
+      case CalendarEventSummaryAction.invite:
+        await _editGoogleEvent(event.event, invite: true);
+        return;
       case CalendarEventSummaryAction.delete:
         await _deleteGoogleEvent(event.event);
         return;
@@ -195,34 +198,19 @@ class _MonthCalendarScreenState extends State<MonthCalendarScreen> {
     }
   }
 
-  Future<void> _editGoogleEvent(gcal.Event event) async {
-    final result = await showEditCalendarEventSheet(context, event: event);
+  Future<void> _editGoogleEvent(gcal.Event event, {bool invite = false}) async {
+    final result = await showEditCalendarEventSheet(
+      context,
+      event: event,
+      inviteOnly: invite,
+    );
     if (result == null || !mounted) return;
 
     try {
       setState(() => _loading = true);
-      final allEvents = result.scope == EventScope.allEvents;
-      if (result.action == CalendarEventEditAction.delete) {
-        await CalendarService.deleteEvent(event, scope: result.scope);
-      } else {
-        final draft = result.draft!;
-        await CalendarService.updateEvent(
-          event,
-          title: draft.title,
-          start: draft.start,
-          end: draft.end,
-          recurrence: result.recurrenceChanged ? draft.recurrence : null,
-          calendarId: draft.calendarId,
-          isAllDay: draft.isAllDay,
-          allEvents: allEvents,
-        );
-      }
+      final message = await applyEventEdit(event, result);
       await _loadEvents();
-      _showMessage(
-        result.action == CalendarEventEditAction.delete
-            ? 'Event deleted.'
-            : 'Event updated.',
-      );
+      _showMessage(message);
     } catch (error) {
       if (mounted) setState(() => _loading = false);
       debugPrint('Save calendar event failed: $error');

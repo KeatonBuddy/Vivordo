@@ -130,4 +130,40 @@ void main() {
       t(0),
     );
   });
+
+  testWidgets(
+    'saving a repeating event unchanged asks nothing, writes nothing',
+    (tester) async {
+      final event = gcal.Event()
+        ..summary = 'Gym'
+        ..recurringEventId = 'series'
+        ..start = (gcal.EventDateTime()
+          ..dateTime = DateTime(2026, 8, 26, 9).toUtc())
+        ..end = (gcal.EventDateTime()
+          ..dateTime = DateTime(2026, 8, 26, 10).toUtc());
+      CalendarEventEditResult? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: VivordoTheme.light,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await showEditCalendarEventSheet(
+                context,
+                event: event,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit repeating event'), findsNothing);
+      expect(result?.action, CalendarEventEditAction.save);
+      expect(result?.changed, isFalse);
+    },
+  );
 }
