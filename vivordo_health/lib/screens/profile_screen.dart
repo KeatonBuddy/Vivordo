@@ -12,6 +12,7 @@ import 'package:vivordo_health/src/services/fitbit_service.dart';
 import 'package:vivordo_health/src/services/whoop_service.dart';
 import 'package:vivordo_health/src/services/notification_service.dart';
 import 'package:vivordo_health/src/services/check_in_reminder.dart';
+import 'package:vivordo_health/src/services/morning_brief.dart';
 import 'package:vivordo_health/src/services/weekly_review_service.dart';
 import 'package:vivordo_health/src/services/wind_down_reminder.dart';
 import 'package:vivordo_health/src/services/analytics_service.dart';
@@ -690,6 +691,42 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _setMorningBrief(bool enabled, int minutes) async {
+    if (enabled && !await _notificationsAllowed()) return;
+    try {
+      final linked = await MorningBrief.setEnabled(enabled, minutes: minutes);
+      if (!linked && mounted) {
+        showToast(
+          context,
+          'Your brief will leave out calendar events until Google '
+          'Calendar lets Vivordo in. Try turning it on again.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showToast(
+          context,
+          'Couldn’t update your morning brief.',
+          kind: ToastKind.error,
+        );
+      }
+    }
+  }
+
+  Future<void> _chooseBriefTime(int current) async {
+    final start = current - current % 15;
+    final selected = await showVivordoTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: start ~/ 60, minute: start % 60),
+      title: 'Morning brief',
+      minuteInterval: 15,
+    );
+    if (selected == null || !mounted) return;
+    await _setPreferenceWith(
+      () => MorningBrief.setTime(selected.hour * 60 + selected.minute),
+    );
+  }
+
   Future<void> _setWindDownReminder(bool enabled) async {
     if (enabled && !await _notificationsAllowed()) return;
     try {
@@ -1075,6 +1112,11 @@ class _SettingsScreenState extends State<SettingsScreen>
         final windDownReminder = preferences['windDownReminder'] == true;
         final checkInMorningReminder =
             preferences['checkInMorningReminder'] == true;
+        final morningBrief = preferences['morningBrief'] as Map?;
+        final briefOn = morningBrief?['enabled'] == true;
+        final briefMinutes =
+            (morningBrief?['minutes'] as num?)?.toInt() ??
+            MorningBrief.defaultMinutes;
         // On unless switched off.
         final weeklyReviewReminder =
             preferences['weeklyReviewReminder'] != false;
@@ -1254,6 +1296,26 @@ class _SettingsScreenState extends State<SettingsScreen>
                         onTap: () =>
                             unawaited(launchUrl(Uri.parse('app-settings:'))),
                       ),
+                    _SettingsRow(
+                      leading: const _IconBadge(
+                        CupertinoIcons.sunrise,
+                        Color(0xFFE8875B),
+                      ),
+                      title: 'Morning brief',
+                      subtitle: briefOn
+                          ? 'When your Capacity is ready, from '
+                                '${_formatReminderTime(briefMinutes)} · Change'
+                          : 'Your day and how to plan it around your '
+                                'Capacity',
+                      onTap: briefOn
+                          ? () => _chooseBriefTime(briefMinutes)
+                          : null,
+                      trailing: AppSwitch(
+                        value: briefOn,
+                        onChanged: (value) =>
+                            _setMorningBrief(value, briefMinutes),
+                      ),
+                    ),
                     _SettingsRow(
                       leading: const _IconBadge(
                         CupertinoIcons.chat_bubble,
@@ -2084,7 +2146,9 @@ Map<String, bool> _healthConsent(Map<String, dynamic> userData) =>
 
 int _selectedHealthMetrics(Map<String, dynamic> userData) {
   final consent = _healthConsent(userData);
-  return kAvailableHealthMetrics.where((metric) => consent[metric.key] == true).length;
+  return kAvailableHealthMetrics
+      .where((metric) => consent[metric.key] == true)
+      .length;
 }
 
 /// Which Apple Health metrics Vivordo syncs, one switch each.

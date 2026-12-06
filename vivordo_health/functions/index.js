@@ -459,6 +459,54 @@ const googleHealthClientId = defineSecret("GOOGLE_HEALTH_CLIENT_ID");
 const googleHealthClientSecret = defineSecret("GOOGLE_HEALTH_CLIENT_SECRET");
 const whoopClientId = defineSecret("WHOOP_CLIENT_ID");
 const whoopClientSecret = defineSecret("WHOOP_CLIENT_SECRET");
+const googleCalendarClientSecret =
+    defineSecret("GOOGLE_CALENDAR_CLIENT_SECRET");
+
+// Every 5 minutes: the morning briefs that are due (morning_brief.js), so
+// one waiting for Capacity goes out soon after it's ready.
+exports.sendMorningBriefs = onSchedule({
+  schedule: "*/5 * * * *",
+  timeZone: "UTC",
+  secrets: [googleCalendarClientSecret, anthropicApiKey],
+}, async () => {
+  const {sendMorningBriefs} = require("./morning_brief");
+  const sent = await sendMorningBriefs({
+    db: admin.firestore(), messaging: admin.messaging(),
+    client: getAnthropicClient(), secret: googleCalendarClientSecret.value(),
+  });
+  if (sent) console.log("Morning briefs sent", {sent});
+});
+
+// Keeps Google Calendar readable from here, for the morning brief, from a
+// Google Sign-In server code.
+exports.linkGoogleCalendar = onCall({secrets: [googleCalendarClientSecret]},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Must be logged in.");
+      }
+      const code = request.data?.code;
+      if (typeof code !== "string" || !code || code.length > 2048) {
+        throw new HttpsError("invalid-argument", "A server code is needed.");
+      }
+      const {linkCalendar} = require("./morning_brief");
+      try {
+        await linkCalendar(admin.firestore(), request.auth.uid, code,
+            googleCalendarClientSecret.value());
+      } catch (error) {
+        throw new HttpsError("failed-precondition", error.message);
+      }
+      return {linked: true};
+    });
+
+// Forgets that link when Google Calendar is disconnected in the app.
+exports.unlinkGoogleCalendar = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Must be logged in.");
+  }
+  await admin.firestore().collection("google_calendar_credentials")
+      .doc(request.auth.uid).delete();
+  return {linked: false};
+});
 
 // Sends a private push notification to an activity owner when a Circle friend
 // likes or comments. The engagement document is already created atomically
@@ -2686,6 +2734,7 @@ async function deleteVivordoAccountData(uid) {
     ...Object.keys(rateLimit.LIMITS).map((kind) =>
       db.collection("rate_limits").doc(`${uid}_${kind}`).delete()),
     db.collection("subscriptions").doc(uid).delete(),
+    db.collection("google_calendar_credentials").doc(uid).delete(),
   ]);
   await admin.storage().bucket().deleteFiles({
     prefix: `circle_profiles/${uid}/`,

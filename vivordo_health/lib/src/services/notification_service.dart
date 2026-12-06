@@ -22,6 +22,7 @@ import 'package:vivordo_health/screens/main_navigation.dart';
 import 'package:vivordo_health/src/utils/notification_navigation.dart';
 import 'package:vivordo_health/firebase_options.dart';
 import 'package:vivordo_health/src/services/daily_priority_service.dart';
+import 'package:vivordo_health/src/services/morning_brief.dart';
 import 'package:vivordo_health/src/services/day_record_service.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import '../utils/foreground_transaction.dart';
@@ -160,6 +161,7 @@ class NotificationService {
     await setCalendarCheckInReminderEnabled(
       preferences?['checkInReminderEnabled'] != false,
     );
+    unawaited(MorningBrief.syncTimeZone(preferences));
     await _startFitnessGoalListener(uid);
     try {
       await DailyPriorityService.refreshReminders(force: true);

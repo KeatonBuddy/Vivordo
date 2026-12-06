@@ -828,6 +828,24 @@ async function getPriorities(db, uid, input, offset) {
     throw new ToolInputError();
   }
   const first = days[0];
+  const found = await prioritiesForDays(db, uid, days);
+  const lines = found.map(({stored, id, p}) =>
+    priorityLine(stored, id, p, first, offset));
+  return lines.length ? lines.sort().join("\n") :
+    `No priorities between ${first} and ${days.at(-1)}.`;
+}
+
+/**
+ * The priorities My Day shows on any of [days], with the day each is
+ * stored under.
+ *
+ * @param {Object} db Firestore
+ * @param {string} uid user id
+ * @param {string[]} days YYYY-MM-DD days, in order
+ * @return {Promise<{stored: string, id: string, p: Object}[]>}
+ */
+async function prioritiesForDays(db, uid, days) {
+  const first = days[0];
   const last = days.at(-1);
   const user = db.collection("users").doc(uid);
   const data = (await user.get()).data() ?? {};
@@ -846,17 +864,16 @@ async function getPriorities(db, uid, input, offset) {
       .collection("items");
   const snapshots = await Promise.all(keys.map((key) => key < first ?
     items(key).where("completed", "==", false).get() : items(key).get()));
-  const lines = [];
+  const found = [];
   snapshots.forEach((snapshot, i) => {
     for (const doc of snapshot.docs) {
       const p = doc.data();
       if (days.some((day) => visibleOnDay(p, keys[i], day))) {
-        lines.push(priorityLine(keys[i], doc.id, p, first, offset));
+        found.push({stored: keys[i], id: doc.id, p});
       }
     }
   });
-  return lines.length ? lines.sort().join("\n") :
-    `No priorities between ${first} and ${last}.`;
+  return found;
 }
 
 const TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -1696,6 +1713,7 @@ module.exports = {
   sourceBlocks,
   replyBlocks,
   getPriorities,
+  prioritiesForDays,
   planPriority,
   planCalendar,
   planWorkout,

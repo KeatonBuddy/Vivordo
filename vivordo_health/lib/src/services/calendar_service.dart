@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
@@ -1052,8 +1053,54 @@ class CalendarService {
     }
   }
 
+  /// Lets the server read Google Calendar, for the morning brief, by
+  /// handing it a one-time code from Google Sign-In. iOS only gives a fresh
+  /// code at sign-in, so if the current one is missing or spent, this signs
+  /// in to Google again.
+  static Future<bool> linkServerAccess() async {
+    const scopes = [gcal.CalendarApi.calendarScope];
+    try {
+      await initialize();
+      var user =
+          _currentUser ??
+          await GoogleSignIn.instance.attemptLightweightAuthentication();
+      for (final signIn in [false, true]) {
+        if (signIn) {
+          user = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
+          _currentUser = user;
+        }
+        final code = user == null
+            ? null
+            : (await user.authorizationClient.authorizeServer(
+                scopes,
+              ))?.serverAuthCode;
+        if (code == null) continue;
+        try {
+          await FirebaseFunctions.instance
+              .httpsCallable('linkGoogleCalendar')
+              .call({'code': code});
+          return true;
+        } on FirebaseFunctionsException catch (e) {
+          debugPrint('Calendar server link refused: ${e.message}');
+        }
+      }
+    } catch (e) {
+      debugPrint('Calendar server link failed: $e');
+    }
+    return false;
+  }
+
   static Future<void> signOut() async {
     await initialize();
+    // Best effort: the server forgets its calendar access too.
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('unlinkGoogleCalendar')
+          .call()
+          .timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('Calendar server unlink failed: $e');
+    }
     await GoogleSignIn.instance.disconnect();
     _currentUser = null;
     connectionNotifier.value = false;
