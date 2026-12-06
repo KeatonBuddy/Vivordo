@@ -271,6 +271,29 @@ void main() {
     expect(sleepNights([projected]).single.asleepHours, 5.3);
   });
 
+  // Capacity left counts activity (physicalSoFar): My Day and Home must both
+  // see what it reads, or the two screens disagree.
+  test('My Day and Home keep the activity Capacity left counts', () {
+    final today = {
+      'steps': {'sum': 6308, 'byHour': List.filled(24, 100)},
+      'active_calories': {'sum': 900},
+      'exercise_time': {'sum': 40, 'healthSum': 25},
+    };
+    for (final projection in [
+      MetricsProjection.dailyBrief,
+      MetricsProjection.homeToday,
+    ]) {
+      final projected = projectScreenFields(
+        (path) => field(today, path),
+        projection,
+        isToday: true,
+      );
+      expect((projected['steps'] as Map)['byHour'], hasLength(24));
+      expect((projected['active_calories'] as Map)['sum'], 900);
+      expect((projected['exercise_time'] as Map)['healthSum'], 25);
+    }
+  });
+
   test('large irrelevant histories are never traversed by screen projections', () {
     final data = <String, dynamic>{
       for (final name in [

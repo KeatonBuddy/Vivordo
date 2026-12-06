@@ -165,9 +165,10 @@ Map<String, dynamic> projectScreenFields(
       'stress': ['current', 'avg', 'computedAt'],
       'hrv': ['stressScore'],
       'sleep': ['avg', 'source'],
-      'steps': ['sum'],
+      // byHour and healthSum: activity for Capacity left (physicalSoFar).
+      'steps': ['sum', 'byHour'],
       'active_calories': ['sum'],
-      'exercise_time': ['sum'],
+      'exercise_time': ['sum', 'healthSum'],
       'mood': ['avg', 'label'],
       'morning_check_in': ['feel', 'sleep', 'dismissed'],
     },
@@ -190,6 +191,10 @@ Map<String, dynamic> projectScreenFields(
       'hrv': ['stressScore'],
       // For the Sunday weekly review card (WeeklyReviewService.watchCard).
       'morning_check_in': ['feel', 'sleep', 'dismissed'],
+      // Today's activity for Capacity left (physicalSoFar), as Home reads it.
+      'steps': ['byHour'],
+      'active_calories': ['sum'],
+      'exercise_time': ['healthSum'],
     },
     MetricsProjection.activity => throw ArgumentError(
       'Use activity projection',
