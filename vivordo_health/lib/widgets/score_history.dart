@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +11,7 @@ import 'package:vivordo_health/theme/vivordo_theme.dart';
 
 import '../src/utils/day_key.dart';
 import '../src/utils/chart_text.dart';
+import '../src/utils/smooth_chart_path.dart';
 import 'apple_ui.dart';
 
 /// Which score a [ScoreHistory] charts.
@@ -543,9 +545,11 @@ class _Chart extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTapUp: (tap) {
             if (days.isEmpty) return;
-            final i = (tap.localPosition.dx / box.maxWidth * days.length)
-                .floor()
-                .clamp(0, days.length - 1);
+            final plot = box.maxWidth - _ChartPainter.rightFor(kind);
+            final i = (tap.localPosition.dx / plot * days.length).floor().clamp(
+              0,
+              days.length - 1,
+            );
             if (days[i].value != null || days[i].planned != null) onSelect(i);
           },
           child: CustomPaint(
@@ -558,6 +562,8 @@ class _Chart extends StatelessWidget {
               selected: selected,
               labelColor: context.vivordoColors.textSecondary,
               gridColor: context.vivordoColors.border,
+              cardColor: context.vivordoColors.card,
+              dark: Theme.of(context).brightness == Brightness.dark,
               // Painted text doesn't inherit the theme's font.
               fontFamily: DefaultTextStyle.of(context).style.fontFamily,
             ),
@@ -577,6 +583,8 @@ class _ChartPainter extends CustomPainter {
     required this.selected,
     required this.labelColor,
     required this.gridColor,
+    required this.cardColor,
+    required this.dark,
     this.fontFamily,
   });
 
@@ -585,16 +593,41 @@ class _ChartPainter extends CustomPainter {
   final DateTime today;
   final double? usual;
   final int? selected;
-  final Color labelColor, gridColor;
+  final Color labelColor, gridColor, cardColor;
+  final bool dark;
   final String? fontFamily;
 
   static const _bottom = 18.0;
+
+  /// Capacity keeps a column on the right for its axis and "Usual" labels.
+  static double rightFor(ScoreHistoryKind kind) =>
+      kind == ScoreHistoryKind.capacity ? 30 : 0;
+
+  TextPainter _label(
+    String text,
+    Color color, {
+    double size = 10,
+    FontWeight? weight,
+  }) => TextPainter(
+    textScaler: chartTextScaler,
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        fontFamily: fontFamily,
+        color: color,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (days.isEmpty) return;
     final h = size.height - _bottom;
-    final slot = size.width / days.length;
+    final width = size.width - rightFor(kind);
+    final slot = width / days.length;
     final values = [
       for (final d in days) ...[?d.value, ?d.planned],
       ?usual,
@@ -605,57 +638,141 @@ class _ChartPainter extends CustomPainter {
     // Capacity mostly sits between 50 and 100: start the axis a step below
     // the lowest point so the line isn't squeezed into the top.
     final bottom = kind == ScoreHistoryKind.capacity && values.isNotEmpty
-        ? (math.max(0.0, values.fold<double>(100, math.min) - 15) / 10)
-                  .floor() *
-              10.0
+        ? math.max(
+            0.0,
+            ((values.fold<double>(100, math.min) - 10) / 10).floor() * 10.0,
+          )
         : 0.0;
     double y(double v) => h - ((v - bottom) / (top - bottom)) * h;
     final grid = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
-    canvas.drawLine(Offset(0, h), Offset(size.width, h), grid);
+    canvas.drawLine(Offset(0, h), Offset(width, h), grid);
 
     final usualValue = usual;
-    if (usualValue != null && kind == ScoreHistoryKind.capacity) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(0, y(usualValue + 5), size.width, y(usualValue - 5)),
-          const Radius.circular(3),
-        ),
-        Paint()..color = _purple.withValues(alpha: .16),
+    if (kind == ScoreHistoryKind.capacity) {
+      // The Stress and Heart rate charts' frame: a faint line at the top,
+      // values on the right, your usual as a band.
+      canvas.drawLine(
+        Offset(0, y(top)),
+        Offset(width, y(top)),
+        Paint()
+          ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .08),
       );
+      _label('${top.round()}', labelColor).paint(canvas, Offset(width + 4, 0));
+      final floor = _label('${bottom.round()}', labelColor);
+      floor.paint(canvas, Offset(width + 4, h - floor.height));
+      if (usualValue != null) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(0, y(usualValue + 5), width, y(usualValue - 5)),
+            const Radius.circular(4),
+          ),
+          Paint()..color = _purple.withValues(alpha: dark ? .16 : .10),
+        );
+        final label = _label('Usual', labelColor);
+        label.paint(
+          canvas,
+          Offset(width + 4, y(usualValue) - label.height / 2),
+        );
+      }
     }
 
     switch (kind) {
       case ScoreHistoryKind.capacity:
-        final path = Path();
-        var started = false;
-        for (final (i, d) in days.indexed) {
-          final v = d.value;
-          if (v == null) continue;
-          final p = Offset(slot * (i + .5), y(v));
-          started ? path.lineTo(p.dx, p.dy) : path.moveTo(p.dx, p.dy);
-          started = true;
+        // One smooth line through the saved mornings (missed days are
+        // joined), faded underneath, like the Stress and Heart rate charts.
+        final saved = [
+          for (final (i, d) in days.indexed)
+            if (d.value case final v?)
+              (i: i, v: v, p: Offset(slot * (i + .5), y(v))),
+        ];
+        if (saved.isEmpty) break;
+        final points = [for (final s in saved) s.p];
+        final path = smoothChartPath(points);
+        if (points.length > 1) {
+          canvas.drawPath(
+            Path.from(path)
+              ..lineTo(points.last.dx, h)
+              ..lineTo(points.first.dx, h)
+              ..close(),
+            Paint()
+              ..shader = ui.Gradient.linear(Offset(0, y(top)), Offset(0, h), [
+                _purple.withValues(alpha: .22),
+                _purple.withValues(alpha: 0),
+              ]),
+          );
         }
         canvas.drawPath(
           path,
           Paint()
-            ..color = _line
+            ..color = _purple
             ..style = PaintingStyle.stroke
-            ..strokeWidth = days.length > 40 ? 1.5 : 2.5
+            ..strokeWidth = days.length > 40 ? 2.5 : 3
+            ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round,
         );
-        for (final (i, d) in days.indexed) {
-          final v = d.value;
-          if (v == null) continue;
-          final p = Offset(slot * (i + .5), y(v));
-          final on = i == selected;
-          if (on) canvas.drawCircle(p, 6, Paint()..color = Colors.white);
+        // A dot per morning on a week; on longer pages only low mornings
+        // (orange) and today.
+        final ring = Paint()..color = cardColor;
+        for (final s in saved) {
+          final low = s.v < 50;
+          final isToday = DateUtils.isSameDay(days[s.i].day, today);
+          final on = s.i == selected;
+          if (!on && !low && !isToday && days.length > 10) continue;
+          final r = on
+              ? 6.0
+              : isToday
+              ? 5.0
+              : days.length > 10
+              ? 3.0
+              : 4.0;
+          canvas.drawCircle(s.p, r + 2, ring);
+          canvas.drawCircle(s.p, r, Paint()..color = low ? _orange : _purple);
+        }
+        final pick = selected;
+        if (pick != null && days[pick].value != null) {
+          final p = Offset(slot * (pick + .5), y(days[pick].value!));
+          canvas.drawLine(
+            Offset(p.dx, 0),
+            Offset(p.dx, h),
+            Paint()
+              ..color = (dark ? Colors.white : Colors.black).withValues(
+                alpha: .15,
+              ),
+          );
+          canvas.drawCircle(p, 8, ring);
           canvas.drawCircle(
             p,
-            on ? 4.5 : (days.length > 40 ? 1.8 : 3.2),
-            Paint()..color = v < 50 ? _orange : _line,
+            6,
+            Paint()..color = days[pick].value! < 50 ? _orange : _purple,
           );
+          final text = _label(
+            '${days[pick].value!.round()}',
+            dark ? Colors.white : Colors.black,
+            size: 13,
+            weight: FontWeight.w800,
+          );
+          final w = text.width + 18, bh = text.height + 10;
+          final left = (p.dx - w / 2).clamp(0.0, width - w);
+          final topY = (p.dy - bh - 14).clamp(0.0, h - bh);
+          final box = RRect.fromRectAndRadius(
+            Rect.fromLTWH(left, topY, w, bh),
+            const Radius.circular(8),
+          );
+          canvas.drawRRect(
+            box,
+            Paint()..color = dark ? const Color(0xFF302B48) : Colors.white,
+          );
+          canvas.drawRRect(
+            box,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..color = (dark ? Colors.white : Colors.black).withValues(
+                alpha: .1,
+              ),
+          );
+          text.paint(canvas, Offset(left + 9, topY + 5));
         }
       case ScoreHistoryKind.effort:
         final w = math.max(2.0, slot * .6);
@@ -745,7 +862,7 @@ class _ChartPainter extends CustomPainter {
       )..layout();
       final x = (slot * (i + .5) - text.width / 2).clamp(
         0.0,
-        size.width - text.width,
+        width - text.width,
       );
       text.paint(canvas, Offset(x, h + 4));
     }
@@ -757,6 +874,8 @@ class _ChartPainter extends CustomPainter {
       old.selected != selected ||
       old.usual != usual ||
       old.labelColor != labelColor ||
+      old.cardColor != cardColor ||
+      old.dark != dark ||
       old.fontFamily != fontFamily;
 }
 

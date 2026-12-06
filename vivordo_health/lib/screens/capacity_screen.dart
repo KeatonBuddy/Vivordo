@@ -228,7 +228,10 @@ class _CapacityScreenState extends State<CapacityScreen>
                   ] else
                     _emptyHero(),
                   if (widget.history case final history?)
-                    _reveal(3, _card([_title('Your mornings'), history])),
+                    _reveal(
+                      3,
+                      _card([_title('Your Capacity History'), history]),
+                    ),
                   _reveal(
                     4,
                     _card([
