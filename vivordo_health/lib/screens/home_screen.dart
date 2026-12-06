@@ -1671,6 +1671,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       transitionsBuilder: (_, animation, _, child) => FadeTransition(
         opacity: CurvedAnimation(
           parent: animation,
+          // Ends where the Capacity screen starts drawing its cards in.
           curve: const Interval(0, .45, curve: Curves.easeOut),
         ),
         child: child,

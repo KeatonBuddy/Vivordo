@@ -64,8 +64,9 @@ class _CapacityScreenState extends State<CapacityScreen>
   var _showAhead = false;
   final _scroll = ScrollController();
 
-  /// Draws the details in, one after another, once the card has finished
-  /// growing into the screen.
+  /// Draws the details in, one after another: the cards as soon as Home
+  /// has faded out behind the growing tile, what's inside the tile once it
+  /// has landed.
   late final _enter = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 600),
@@ -85,28 +86,68 @@ class _CapacityScreenState extends State<CapacityScreen>
     } else if (opening == null || (opening.isCompleted && !route!.offstage)) {
       _enter.forward();
     } else {
-      _route = opening..addStatusListener(_routeSettled);
+      _route = opening
+        ..addListener(_routeMoved)
+        ..addStatusListener(_routeSettled);
+    }
+  }
+
+  /// Home's fade-out ends [_homeGone] of the way through the opening.
+  static const _homeGone = .45;
+  var _landed = false;
+
+  void _routeMoved() {
+    final route = _route!;
+    if (route.status == AnimationStatus.forward &&
+        route.value >= _homeGone &&
+        _enter.isDismissed) {
+      _enter.forward();
     }
   }
 
   void _routeSettled(AnimationStatus status) {
-    if (status.isCompleted && mounted) _enter.forward();
+    if (!status.isCompleted || !mounted || _landed) return;
+    _landed = true;
+    // A soft tap as the tile lands.
+    HapticFeedback.lightImpact();
+    if (_enter.isDismissed) _enter.forward();
+  }
+
+  var _leaving = false;
+
+  /// The opening in reverse: the details fade back out, and as they go
+  /// the tile shrinks back into Home's card.
+  Future<void> _leave() async {
+    if (_leaving) return;
+    _leaving = true;
+    if (_enter.value > 0 && !MediaQuery.disableAnimationsOf(context)) {
+      _enter
+        ..reverseDuration = const Duration(milliseconds: 220)
+        ..reverse();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
-    _route?.removeStatusListener(_routeSettled);
+    _route
+      ?..removeListener(_routeMoved)
+      ..removeStatusListener(_routeSettled);
     _enter.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// [child] fading up into place, [order] steps after the first.
+  /// [child] fading up into place: the cards ([order] 1 on) one after
+  /// another, what's inside the tile (0) from about when it lands.
   Widget _reveal(int order, Widget child) {
-    final start = (order * .1).clamp(0.0, .5);
+    final start = order == 0 ? .42 : ((order - 1) * .1).clamp(0.0, .5);
     final shown = CurvedAnimation(
       parent: _enter,
       curve: Interval(start, start + .5, curve: Curves.easeOutCubic),
+      // Leaving: everything goes together, quickly, before the tile shrinks.
+      reverseCurve: Curves.easeIn,
     );
     return AnimatedBuilder(
       animation: shown,
@@ -124,104 +165,111 @@ class _CapacityScreenState extends State<CapacityScreen>
   @override
   Widget build(BuildContext context) {
     final colors = context.vivordoColors;
-    return Scaffold(
-      backgroundColor: colors.page,
-      // The purple runs up behind the bar, so Home's card can grow into
-      // all of it; the bar only takes the hero's top colour once the page
-      // has scrolled under it.
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: ListenableBuilder(
-          listenable: _scroll,
-          builder: (context, _) => AppBar(
-            backgroundColor: _scroll.hasClients && _scroll.offset > 0
-                ? capacityGradient(
-                    Theme.of(context).brightness == Brightness.light,
-                  ).first
-                : Colors.transparent,
-            foregroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            scrolledUnderElevation: 0,
-            elevation: 0,
-            centerTitle: true,
-            systemOverlayStyle: SystemUiOverlayStyle.light,
-            title: const Text(
-              'Capacity',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
+    return PopScope(
+      // Going back draws the details out first, then lets the tile shrink.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        backgroundColor: colors.page,
+        // The purple runs up behind the bar, so Home's card can grow into
+        // all of it; the bar only takes the hero's top colour once the page
+        // has scrolled under it.
+        extendBodyBehindAppBar: true,
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(kToolbarHeight),
+          child: ListenableBuilder(
+            listenable: _scroll,
+            builder: (context, _) => AppBar(
+              backgroundColor: _scroll.hasClients && _scroll.offset > 0
+                  ? capacityGradient(
+                      Theme.of(context).brightness == Brightness.light,
+                    ).first
+                  : Colors.transparent,
+              foregroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              scrolledUnderElevation: 0,
+              elevation: 0,
+              centerTitle: true,
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              title: const Text(
+                'Capacity',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            actions: [
-              IconButton(
-                tooltip: 'About Capacity',
-                onPressed: widget.onInfoTap,
-                icon: const Icon(CupertinoIcons.info, size: 22),
-              ),
-            ],
-          ),
-        ),
-      ),
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            controller: _scroll,
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom + 24,
-            ),
-            child: Column(
-              children: [
-                if (widget.capacity case final capacity?) ...[
-                  _hero(capacity),
-                  if (widget.live case final live?)
-                    _reveal(1, _card(_today(live))),
-                  _reveal(2, _card(_why(capacity))),
-                ] else
-                  _emptyHero(),
-                if (widget.history case final history?)
-                  _reveal(3, _card([_title('Your mornings'), history])),
-                _reveal(
-                  4,
-                  _card([
-                    Semantics(
-                      button: true,
-                      child: InkWell(
-                        onTap: widget.onInfoTap,
-                        child: Row(
-                          children: [
-                            Expanded(child: _title('How Capacity works')),
-                            Icon(
-                              CupertinoIcons.chevron_right,
-                              size: 16,
-                              color: colors.textSecondary,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ]),
+              actions: [
+                IconButton(
+                  tooltip: 'About Capacity',
+                  onPressed: widget.onInfoTap,
+                  icon: const Icon(CupertinoIcons.info, size: 22),
                 ),
               ],
             ),
           ),
-          // The custom transition has no iOS back swipe of its own.
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 20,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragEnd: (drag) {
-                if ((drag.primaryVelocity ?? 0) > 0) {
-                  Navigator.of(context).maybePop();
-                }
-              },
+        ),
+        body: Stack(
+          children: [
+            SingleChildScrollView(
+              controller: _scroll,
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 24,
+              ),
+              child: Column(
+                children: [
+                  if (widget.capacity case final capacity?) ...[
+                    _hero(capacity),
+                    if (widget.live case final live?)
+                      _reveal(1, _card(_today(live))),
+                    _reveal(2, _card(_why(capacity))),
+                  ] else
+                    _emptyHero(),
+                  if (widget.history case final history?)
+                    _reveal(3, _card([_title('Your mornings'), history])),
+                  _reveal(
+                    4,
+                    _card([
+                      Semantics(
+                        button: true,
+                        child: InkWell(
+                          onTap: widget.onInfoTap,
+                          child: Row(
+                            children: [
+                              Expanded(child: _title('How Capacity works')),
+                              Icon(
+                                CupertinoIcons.chevron_right,
+                                size: 16,
+                                color: colors.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+            // The custom transition has no iOS back swipe of its own.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 20,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragEnd: (drag) {
+                  if ((drag.primaryVelocity ?? 0) > 0) {
+                    Navigator.of(context).maybePop();
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -285,11 +333,14 @@ class _CapacityScreenState extends State<CapacityScreen>
               ),
             ),
           ),
-          SizedBox(height: 6),
-          Text(
-            'It appears once last night’s sleep or your check-in is in.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: _pale, fontSize: 15, height: 1.3),
+          const SizedBox(height: 6),
+          _reveal(
+            0,
+            const Text(
+              'It appears once last night’s sleep or your check-in is in.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _pale, fontSize: 15, height: 1.3),
+            ),
           ),
         ],
       ),

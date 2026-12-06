@@ -58,7 +58,7 @@ void main() {
     expect(find.text('Through today'), findsNothing);
   });
 
-  testWidgets('details wait for the opening transition to settle', (
+  testWidgets('details wait until Home has faded out behind the tile', (
     tester,
   ) async {
     double shown() => tester
@@ -88,10 +88,24 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(shown(), 0);
+    // One frame starts the draw-in, the next shows it under way.
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shown(), greaterThan(0));
     await tester.pumpAndSettle();
     expect(shown(), 1);
+
+    // Going back draws them out before the screen leaves.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shown(), lessThan(.5));
+    expect(find.text('open'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Through today'), findsNothing);
+    expect(find.text('open'), findsOneWidget);
   });
 
   testWidgets('words mode shows states, not scores', (tester) async {
