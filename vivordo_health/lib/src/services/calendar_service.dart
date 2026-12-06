@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -160,6 +162,7 @@ class CalendarService {
       );
       authorization ??= await user.authorizationClient.authorizeScopes(scopes);
       connectionNotifier.value = true;
+      unawaited(linkServerAccess(interactive: false));
       return true;
     } catch (e) {
       debugPrint('Calendar authorization failed: $e');
@@ -1014,6 +1017,7 @@ class CalendarService {
       );
 
       connectionNotifier.value = true;
+      unawaited(linkServerAccess(interactive: false));
       return events;
     } catch (e) {
       debugPrint('CalendarService connect error: $e');
@@ -1055,16 +1059,17 @@ class CalendarService {
 
   /// Lets the server read Google Calendar, for the morning brief, by
   /// handing it a one-time code from Google Sign-In. iOS only gives a fresh
-  /// code at sign-in, so if the current one is missing or spent, this signs
-  /// in to Google again.
-  static Future<bool> linkServerAccess() async {
+  /// code at sign-in or when access is first granted, so this runs right
+  /// after connecting (with [interactive] false: no sheet, best effort). If
+  /// the code is missing or spent and [interactive], it signs in again.
+  static Future<bool> linkServerAccess({bool interactive = true}) async {
     const scopes = [gcal.CalendarApi.calendarScope];
     try {
       await initialize();
       var user =
           _currentUser ??
           await GoogleSignIn.instance.attemptLightweightAuthentication();
-      for (final signIn in [false, true]) {
+      for (final signIn in [false, if (interactive) true]) {
         if (signIn) {
           user = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
           _currentUser = user;

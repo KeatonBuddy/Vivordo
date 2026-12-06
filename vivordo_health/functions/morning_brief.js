@@ -13,7 +13,7 @@
 //   from a Google sign-in server code the app hands over (linkCalendar).
 //   Events are read at send time and never stored.
 
-const {FieldPath} = require("firebase-admin/firestore");
+const {FieldPath, FieldValue} = require("firebase-admin/firestore");
 const {aiConsentAllows} = require("./ai_consent");
 const {prioritiesForDays} = require("./assistant");
 const {pushToUser} = require("./push");
@@ -65,6 +65,21 @@ async function linkCalendar(db, uid, code, secret, fetchImpl = fetch) {
     scope: body.scope,
     updatedAt: new Date(),
   });
+  await setLinked(db, uid, true);
+}
+
+/**
+ * Marks on the user's document whether the server can read their calendar,
+ * so the app only asks Google again when it can't.
+ * @param {object} db Firestore.
+ * @param {string} uid User id.
+ * @param {boolean} linked Whether a refresh token is stored.
+ * @return {Promise<void>}
+ */
+async function setLinked(db, uid, linked) {
+  await db.collection("users").doc(uid).set(
+      {calendarServerLinked: linked ? true : FieldValue.delete()},
+      {merge: true});
 }
 
 /**
@@ -90,8 +105,12 @@ async function accessToken(db, uid, secret, fetchImpl = fetch) {
   });
   const body = await response.json();
   if (response.ok && body.access_token) return body.access_token;
-  if (body.error === "invalid_grant") await ref.delete();
-  else console.error("[Morning brief] refresh failed", uid, body.error);
+  if (body.error === "invalid_grant") {
+    await ref.delete();
+    await setLinked(db, uid, false);
+  } else {
+    console.error("[Morning brief] refresh failed", uid, body.error);
+  }
   return null;
 }
 
@@ -538,6 +557,6 @@ async function sendMorningBriefs(deps, now = new Date()) {
 }
 
 module.exports = {
-  linkCalendar, sendMorningBriefs, briefText, dayFacts, writeBrief,
+  linkCalendar, setLinked, sendMorningBriefs, briefText, dayFacts, writeBrief,
   capacityScores, localNow, dayBounds, calendarEvents, CALENDAR_SCOPE,
 };

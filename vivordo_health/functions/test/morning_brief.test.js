@@ -3,7 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {briefText, dayFacts, writeBrief, localNow, dayBounds,
-  sendMorningBriefs} = require("../morning_brief");
+  sendMorningBriefs, linkCalendar, CALENDAR_SCOPE} =
+  require("../morning_brief");
 
 const tz = "Asia/Bangkok"; // UTC+7, no daylight saving
 const at = (hhmm) => new Date(`2026-12-05T${hhmm}:00+07:00`);
@@ -225,4 +226,23 @@ test("day facts: past events dropped, clashes, runs and free time", () => {
       carriedOverDays: 3}]);
   assert.equal(facts.today, "Saturday, December 5");
   assert.equal(template.events, 4);
+});
+
+test("linking stores the token and marks the user linked", async () => {
+  const writes = [];
+  const db = {collection: (name) => ({doc: (id) => ({set: async (data) => {
+    writes.push({name, id, data});
+  }})})};
+  const fetchImpl = (scope) => async () => ({ok: true, json: async () => ({
+    "refresh_token": "r", scope})});
+  await linkCalendar(db, "u", "code", "secret",
+      fetchImpl(`openid ${CALENDAR_SCOPE}`));
+  assert.deepEqual(writes.map((w) => w.name),
+      ["google_calendar_credentials", "users"]);
+  assert.equal(writes[1].data.calendarServerLinked, true);
+
+  writes.length = 0;
+  await assert.rejects(linkCalendar(db, "u", "code", "secret",
+      fetchImpl("openid")));
+  assert.equal(writes.length, 0);
 });

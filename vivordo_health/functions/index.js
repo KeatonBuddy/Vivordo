@@ -503,8 +503,10 @@ exports.unlinkGoogleCalendar = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Must be logged in.");
   }
-  await admin.firestore().collection("google_calendar_credentials")
+  const db = admin.firestore();
+  await db.collection("google_calendar_credentials")
       .doc(request.auth.uid).delete();
+  await require("./morning_brief").setLinked(db, request.auth.uid, false);
   return {linked: false};
 });
 

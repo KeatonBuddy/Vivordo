@@ -23,8 +23,9 @@ class MorningBrief {
   }
 
   /// Turns the brief on at [minutes] after midnight, or off. Turning it on
-  /// with Google Calendar connected also lets the server read the calendar;
-  /// false means that failed, so the brief will leave out events.
+  /// with Google Calendar connected also lets the server read the calendar
+  /// if it can't yet; false means that failed, so the brief will leave out
+  /// events.
   static Future<bool> setEnabled(bool enabled, {required int minutes}) async {
     final user = _user;
     if (user == null) return true;
@@ -36,7 +37,9 @@ class MorningBrief {
       },
     });
     if (!enabled || !await CalendarService.hasCalendarAccess()) return true;
-    return CalendarService.linkServerAccess();
+    // Usually linked already, when Calendar was connected.
+    final linked = (await user.get()).data()?['calendarServerLinked'] == true;
+    return linked || await CalendarService.linkServerAccess();
   }
 
   static Future<void> setTime(int minutes) async {
