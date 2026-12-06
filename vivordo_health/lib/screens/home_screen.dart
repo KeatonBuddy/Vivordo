@@ -2478,6 +2478,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _legendSquare(Color color) => Container(
+    width: 8,
+    height: 8,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(2),
+    ),
+  );
+
   /// Effort so far as a number and a bar, schedule then activity, with a
   /// tick at your usual by now (none while still learning it).
   Widget _effortSoFarBar({
@@ -2567,48 +2576,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
+        // One legend that wraps as a whole: a square in each part's bar
+        // colour, and the tick's shape for your usual by now, so the items
+        // never run into each other.
+        Wrap(
+          spacing: 12,
+          runSpacing: 2,
           children: [
-            Expanded(
-              // A square in each part's bar colour, like the legend below,
-              // says which is which.
-              child: Wrap(
-                spacing: 12,
-                children: [
-                  for (final (label, value, color) in [
-                    ('Schedule', mental, accentPurple),
-                    if (physical > 0) ('Activity', physical, _exerciseGreen),
-                  ])
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            '$label: ${value.round()}',
-                            style: caption,
-                          ),
-                        ),
-                      ],
+            for (final (label, value, marker) in [
+              ('Schedule', mental, _legendSquare(accentPurple)),
+              if (physical > 0)
+                ('Activity', physical, _legendSquare(_exerciseGreen)),
+              if (usual != null)
+                (
+                  'Usual by now',
+                  usual,
+                  Container(
+                    width: 2,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: colors.textPrimary,
+                      borderRadius: BorderRadius.circular(1),
                     ),
-                ],
-              ),
-            ),
-            if (usual != null)
-              Flexible(
-                child: Text(
-                  'usual by now: ${usual.round()}',
-                  textAlign: TextAlign.right,
-                  style: caption,
+                  ),
                 ),
+            ])
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  marker,
+                  const SizedBox(width: 5),
+                  Text('$label: ${value.round()}', style: caption),
+                ],
               ),
           ],
         ),
