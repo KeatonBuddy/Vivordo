@@ -49,6 +49,18 @@ test("sleep, resting heart rate and mood keep one daily value, null when absent"
   assert.deepEqual(projectActivity({resting_heart_rate: {avg: -1}}).resting_heart_rate, {avg: null});
 });
 
+test("HRV keeps each kind apart and VO2 max one daily value", () => {
+  const result = projectActivity({hrv: {avg: 52, byHour: [1]},
+    hrv_rmssd: {avg: 41, source: "whoop", min: 30}, vo2_max: {avg: 44.4, unit: "ml/kg/min"}});
+  assert.deepEqual(result.hrv, {avg: 52});
+  assert.deepEqual(result.hrv_rmssd, {avg: 41, source: "whoop"});
+  assert.deepEqual(result.vo2_max, {avg: 44.4});
+  // Written even without a value, so readers can spot older summaries.
+  const empty = projectActivity({});
+  assert.deepEqual([empty.hrv, empty.hrv_rmssd, empty.vo2_max],
+      [{avg: null}, {avg: null, source: null}, {avg: null}]);
+});
+
 test("a changed resting heart rate rewrites the summary", async () => {
   const f = fixture();
   await f.refresh();

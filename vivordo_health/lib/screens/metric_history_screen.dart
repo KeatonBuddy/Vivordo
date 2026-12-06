@@ -26,7 +26,9 @@ enum HistoryMetric {
   exercise('Exercise', 'min', Color(0xFF5B28E6)),
   sleep('Sleep', '', Color(0xFF7F77DD)),
   heartRate('Resting heart rate', 'bpm', Color(0xFFE5484D)),
-  mood('Mood', '', Color(0xFFF08C2E));
+  mood('Mood', '', Color(0xFFF08C2E)),
+  hrv('HRV', 'ms', Color(0xFF34C759)),
+  vo2Max('VO₂ max', 'ml/kg/min', Color(0xFF06B6D4));
 
   const HistoryMetric(this.title, this.unit, this.color);
   final String title;
@@ -40,6 +42,9 @@ enum HistoryMetric {
     sleep => day.sleep,
     heartRate => day.restingHeartRate,
     mood => day.mood,
+    // The HRV screen passes its one kind (MetricHistoryView.valueOf).
+    hrv => day.hrvRmssd ?? day.hrvSdnn,
+    vo2Max => day.vo2Max,
   };
 
   /// The activity goal; sleep's need comes from its screen, and heart rate
@@ -76,14 +81,18 @@ enum HistoryMetric {
     _ => 'Lowest day',
   };
 
-  /// The number alone: "8,912", "7 h 24 m", "58".
-  String number(double value) =>
-      this == sleep ? hoursMinutes(value) : _number.format(value.round());
+  /// The number alone: "8,912", "7 h 24 m", "58", "44.4".
+  String number(double value) => switch (this) {
+    sleep => hoursMinutes(value),
+    vo2Max => value.toStringAsFixed(1),
+    _ => _number.format(value.round()),
+  };
 
   /// "8,912 steps", "7 h 24 m", "58 bpm", "72 · Good".
   String format(double value) => switch (this) {
     sleep => hoursMinutes(value),
     mood => '${value.round()} · ${moodName(value)}',
+    vo2Max => value.toStringAsFixed(1),
     _ => '${_number.format(value.round())} $unit',
   };
 
@@ -91,7 +100,7 @@ enum HistoryMetric {
   String suffix(double value) => switch (this) {
     sleep => 'a night',
     mood => moodName(value),
-    heartRate => 'bpm',
+    heartRate || hrv || vo2Max => unit,
     _ => '$unit a day',
   };
 
@@ -108,6 +117,7 @@ enum HistoryMetric {
       final minutes = (value * 60).round();
       return '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
     }(),
+    vo2Max => value.toStringAsFixed(1),
     _ => '${value.round()}',
   };
 
@@ -130,8 +140,17 @@ class MetricHistoryView extends StatefulWidget {
     required this.months,
     required this.header,
     this.goal,
+    this.valueOf,
+    this.usual,
   });
   final HistoryMetric metric;
+
+  /// A day's value when [metric] alone can't tell: HRV in one kind.
+  final num? Function(AchievementMetricDay day)? valueOf;
+
+  /// The band to draw instead of the middle half of the last 28 days: HRV's
+  /// within 5% of normal, the same "usual" its words use.
+  final (double, double)? usual;
 
   /// Sleep's need; activity metrics use their goals, the rest have none.
   final double? goal;
@@ -200,7 +219,7 @@ class _MetricHistoryViewState extends State<MetricHistoryView> {
               MetricHistory(
                 {
                   for (final MapEntry(:key, :value) in days.data!.entries)
-                    key: metric.of(value),
+                    key: (widget.valueOf ?? metric.of)(value),
                 },
                 goal:
                     widget.goal ??
@@ -221,6 +240,7 @@ class _MetricHistoryViewState extends State<MetricHistoryView> {
           '${switch (metric) {
             HistoryMetric.sleep => 'Average night',
             HistoryMetric.heartRate => 'Resting average',
+            HistoryMetric.vo2Max => 'Average',
             _ => 'Daily average',
           }} by ${_weekly ? 'week' : 'month'}',
           style: TextStyle(color: context.vivordoColors.textSecondary),
@@ -281,14 +301,17 @@ class _MetricHistoryViewState extends State<MetricHistoryView> {
     final worstDay = history.extremeSince(from, lowest: !lowest);
     final period = _weekly ? 'week' : 'month';
     // The same 28-day band as W and M, so it holds still across ranges.
-    final usual = goal != null
-        ? null
-        : usualRange(
-            history.between(
-              today.subtract(const Duration(days: 28)),
-              today.add(const Duration(days: 1)),
-            ),
-          );
+    // VO₂ max has no usual: it is judged against your age instead.
+    final usual =
+        widget.usual ??
+        (goal != null || metric == HistoryMetric.vo2Max
+            ? null
+            : usualRange(
+                history.between(
+                  today.subtract(const Duration(days: 28)),
+                  today.add(const Duration(days: 1)),
+                ),
+              ));
     final perDay = metric == HistoryMetric.sleep
         ? 'a night'
         : metric.isActivity

@@ -16,6 +16,10 @@ typedef AchievementMetricDay = ({
   num? sleep,
   num? restingHeartRate,
   num? mood,
+  num? hrvSdnn,
+  num? hrvRmssd,
+  String? hrvRmssdSource,
+  num? vo2Max,
 });
 
 AchievementMetricDay projectAchievementDay(AchievementFieldReader read) {
@@ -45,19 +49,29 @@ AchievementMetricDay projectAchievementDay(AchievementFieldReader read) {
     sleep: _number(read('sleep.avg')),
     restingHeartRate: _number(read('resting_heart_rate.avg')),
     mood: _number(read('mood.avg')),
+    hrvSdnn: _number(read('hrv.avg')),
+    hrvRmssd: _number(read('hrv_rmssd.avg')),
+    hrvRmssdSource: switch (read('hrv_rmssd.source')) {
+      final String source => source,
+      _ => null,
+    },
+    vo2Max: _number(read('vo2_max.avg')),
   );
 }
 
 /// Server-projected summary day (functions/metrics_summary.js), or null when
 /// the document predates the scan/mood counts or the daily sleep, resting
-/// heart rate and mood values.
+/// heart rate, mood, HRV and VO₂ max values.
 AchievementMetricDay? projectAchievementSummary(AchievementFieldReader read) {
   final scans = read('scans');
   final moods = read('moods');
   if (scans is! int || moods is! int) return null;
   if (read('sleep') is! Map ||
       read('resting_heart_rate') is! Map ||
-      read('mood') is! Map) {
+      read('mood') is! Map ||
+      read('hrv') is! Map ||
+      read('hrv_rmssd') is! Map ||
+      read('vo2_max') is! Map) {
     return null;
   }
   return (
@@ -69,6 +83,13 @@ AchievementMetricDay? projectAchievementSummary(AchievementFieldReader read) {
     sleep: _number(read('sleep.avg')),
     restingHeartRate: _number(read('resting_heart_rate.avg')),
     mood: _number(read('mood.avg')),
+    hrvSdnn: _number(read('hrv.avg')),
+    hrvRmssd: _number(read('hrv_rmssd.avg')),
+    hrvRmssdSource: switch (read('hrv_rmssd.source')) {
+      final String source => source,
+      _ => null,
+    },
+    vo2Max: _number(read('vo2_max.avg')),
   );
 }
 

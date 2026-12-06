@@ -1,3 +1,4 @@
+import 'hrv.dart';
 import 'score_breakdown.dart';
 
 /// Capacity calculated on the server (functions/capacity.js,
@@ -205,18 +206,12 @@ List<String> capacityInputs(Map capacity) {
   final hrvNormal = capacity['hrvNormal'];
   final resting = capacity['restingHr'];
   final minutes = sleep is num ? (sleep * 60).round() : 0;
-  final hrvRatio = hrv is num && hrvNormal is num && hrvNormal > 0
-      ? hrv / hrvNormal
-      : null;
+
   return [
     if (minutes > 0)
       'Sleep ${minutes ~/ 60}h${minutes % 60 == 0 ? '' : ' ${minutes % 60}m'}',
-    if (hrvRatio != null)
-      'HRV ${hrvRatio > 1.05
-          ? 'above'
-          : hrvRatio < 0.95
-          ? 'below'
-          : 'about'} usual',
+    if (hrv is num && hrvNormal is num && hrvNormal > 0)
+      'HRV ${hrvVersus(hrv.toDouble(), hrvNormal.toDouble())} usual',
     if (resting is num && capacity['restingHrIgnored'] != true)
       'Resting HR ${resting.round()}',
   ];

@@ -19,10 +19,13 @@ import 'package:vivordo_health/src/services/achievement_service.dart';
 import 'package:vivordo_health/src/services/health_service.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/src/utils/heart_rate_history.dart';
+import 'package:vivordo_health/src/utils/hrv.dart' show hrvVersus;
 import 'package:vivordo_health/src/utils/home_metrics_summary.dart'
     show durationUntilNextLocalDay;
 import 'profile_screen.dart';
 import 'heart_rate_detail_screen.dart';
+import 'hrv_detail_screen.dart';
+import 'vo2_max_detail_screen.dart';
 import 'active_calories_detail_screen.dart';
 import 'exercise_detail_screen.dart';
 import 'mood_detail_screen.dart';
@@ -97,6 +100,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     'exercise_time',
     'heart_rate_scan',
     'sleep',
+    'hrv',
+    'vo2max',
   ];
 
   // Today only: the Day / Week / Month filter is no longer shown.
@@ -116,7 +121,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     'exercise_time',
     'heart_rate_scan',
     'sleep',
+    'hrv',
+    'vo2max',
   ];
+  // Added after people could first save their choice of tiles.
+  static const _newKeyMetrics = {'hrv', 'vo2max'};
   Set<String> _enabledKeyMetrics = {..._defaultKeyMetrics};
   List<String> _keyMetricOrder = [..._defaultMetricOrder];
   bool _isLoadingMetricOrder = true;
@@ -200,6 +209,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 .map((metric) => metric == 'wellness' ? 'stress' : metric)
                 .where(_defaultMetricOrder.contains)
                 .toSet();
+          }
+          // Metrics added since the choice was saved start switched on.
+          final known = {
+            ...?savedOrder?.whereType<String>(),
+            ...?savedKeyMetrics?.whereType<String>(),
+          };
+          if (savedKeyMetrics != null) {
+            _enabledKeyMetrics.addAll(
+              _newKeyMetrics.where((metric) => !known.contains(metric)),
+            );
           }
           final validOrder =
               savedOrder
@@ -942,6 +961,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String metric,
     QuerySnapshot<Map<String, dynamic>>? snap,
   ) {
+    // Both come from the day's scores, so they update with them.
+    if (metric == 'hrv' || metric == 'vo2max') {
+      return VisibleStreamBuilder<Map<String, Map<String, dynamic>>>(
+        stream: _scoresStream,
+        builder: (context, snapshot) =>
+            _buildScoreMetric(metric, snapshot.data ?? _scores),
+      );
+    }
     List<double> values;
     DateTime? latestAt;
     if (metric == 'heart_rate_scan') {
@@ -1022,6 +1049,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
         'sleep' => () => _openDetail(const SleepDetailScreen()),
         _ => null,
       },
+    );
+  }
+
+  /// HRV against your usual (as Home's Capacity reads it) or VO₂ max for
+  /// your age (as Physical Health reads it), from the newest day with one.
+  Widget _buildScoreMetric(
+    String metric,
+    Map<String, Map<String, dynamic>>? scores,
+  ) {
+    final days = (scores?.keys.toList() ?? [])..sort();
+    final today = localDayKey(DateTime.now());
+    final yesterday = localDayKey(
+      DateUtils.dateOnly(DateTime.now()).subtract(const Duration(days: 1)),
+    );
+    String value = 'No data';
+    String detail = 'Needs a watch or ring that measures it';
+    for (final day in days.reversed) {
+      final score = scores![day];
+      if (metric == 'hrv') {
+        final capacity = score?['capacity'];
+        final hrv = capacity is Map ? capacity['hrv'] : null;
+        if (hrv is! num) continue;
+        final normal = capacity['hrvNormal'];
+        final versus = normal is num && normal > 0
+            ? '${hrvVersus(hrv.toDouble(), normal.toDouble())} your usual'
+            : 'Learning your usual';
+        value = _formatMetricValue(metric, hrv.toDouble());
+        detail = switch (day) {
+          _ when day == today => versus[0].toUpperCase() + versus.substring(1),
+          _ when day == yesterday => 'Yesterday · $versus',
+          _ => '${DateFormat('EEE').format(DateTime.parse(day))} · $versus',
+        };
+      } else {
+        final details = score?['physical']?['details'];
+        final vo2 = details is Map ? details['vo2Max'] : null;
+        if (vo2 is! num) continue;
+        final estimate = details['vo2Source'] == 'estimate';
+        final normal = details['vo2Normal'];
+        value = estimate
+            ? '≈ ${vo2.round()}'
+            : _formatMetricValue(metric, vo2.toDouble());
+        detail = normal is num && normal > 0
+            ? '${vo2Level(vo2.toDouble(), normal.toDouble())} for your age'
+            : estimate
+            ? 'Estimated'
+            : 'Latest reading';
+      }
+      break;
+    }
+    return _buildKeyMetricTile(
+      title: metric == 'hrv' ? 'HRV' : 'VO₂ max',
+      value: value,
+      detail: detail,
+      icon: _metricIcon(metric),
+      color: _metricColor(metric),
+      onTap: () => _openDetail(
+        metric == 'hrv' ? const HrvDetailScreen() : const Vo2MaxDetailScreen(),
+      ),
     );
   }
 
@@ -1379,7 +1464,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'body_fat':
         return const Color(0xFFFBBF24);
       case 'vo2max':
-        return greenColor;
+        return const Color(0xFF06B6D4);
       default:
         return accentPurple;
     }
@@ -1636,7 +1721,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'resting_heart_rate':
         return CupertinoIcons.heart;
       case 'hrv':
-        return CupertinoIcons.graph_square;
+        return CupertinoIcons.waveform_path_ecg;
       case 'blood_oxygen':
         return CupertinoIcons.wind;
       case 'respiratory_rate':

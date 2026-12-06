@@ -22,3 +22,40 @@ Map<String, double> hrvReadings(Map<String, dynamic>? data) {
     'sdnn': ?sdnnValue,
   };
 }
+
+/// The device behind a kind: "WHOOP", "Fitbit", or Apple Watch for SDNN.
+String hrvDevice(String kind) => switch (kind) {
+  'rmssd:whoop' => 'WHOOP',
+  'rmssd:fitbit' => 'Fitbit',
+  _ => 'Apple Watch',
+};
+
+/// When a kind is measured: wearables overnight, Apple Watch in the day.
+String hrvWhen(String kind) =>
+    kind == 'sdnn' ? 'daytime readings' : 'overnight';
+
+/// Your normal HRV on [day]: the median of [days] (one kind) in the 90
+/// days before it, once there are 7, as functions/capacity.js works it out
+/// for Capacity.
+double? hrvNormal(Map<DateTime, double> days, DateTime day) {
+  final from = day.subtract(const Duration(days: 90));
+  final values =
+      days.entries
+          .where((e) => e.key.isBefore(day) && !e.key.isBefore(from))
+          .map((e) => e.value)
+          .toList()
+        ..sort();
+  if (values.length < 7) return null;
+  final mid = values.length ~/ 2;
+  return values.length.isOdd
+      ? values[mid]
+      : (values[mid - 1] + values[mid]) / 2;
+}
+
+/// "above", "about" or "below": within 5% of [normal] is about, the same
+/// cut Home's Capacity card uses (capacityInputs).
+String hrvVersus(double value, double normal) => value > normal * 1.05
+    ? 'above'
+    : value < normal * .95
+    ? 'below'
+    : 'about';

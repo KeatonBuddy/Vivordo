@@ -99,17 +99,32 @@ void main() {
         'resting_heart_rate': {'avg': 58},
         'mood': {'avg': null},
       };
-      final day = projectAchievementSummary((path) => field(current, path))!;
+      // Projected before HRV and VO₂ max: read from full days instead.
+      expect(projectAchievementSummary((path) => field(current, path)), isNull);
+      final latest = {
+        ...current,
+        'hrv': {'avg': 52},
+        'hrv_rmssd': {'avg': 41, 'source': 'whoop'},
+        'vo2_max': {'avg': null},
+      };
+      final day = projectAchievementSummary((path) => field(latest, path))!;
       expect([day.sleep, day.restingHeartRate, day.mood], [7.5, 58, null]);
+      expect(
+        [day.hrvSdnn, day.hrvRmssd, day.hrvRmssdSource, day.vo2Max],
+        [52, 41, 'whoop', null],
+      );
       // Full day records give the same values.
       final full = projectAchievementDay(
         (path) => field({
           'sleep': {'avg': 7.5, 'bedtime': 'x'},
           'resting_heart_rate': {'avg': 58},
           'mood': {'avg': -1},
+          'hrv': {'avg': 52, 'byHour': []},
+          'vo2_max': {'avg': 44.4, 'unit': 'ml/kg/min'},
         }, path),
       );
       expect([full.sleep, full.restingHeartRate, full.mood], [7.5, 58, null]);
+      expect([full.hrvSdnn, full.hrvRmssd, full.vo2Max], [52, null, 44.4]);
     },
   );
 
@@ -215,6 +230,9 @@ void main() {
           'sleep': {'avg': null},
           'resting_heart_rate': {'avg': null},
           'mood': {'avg': null},
+          'hrv': {'avg': null},
+          'hrv_rmssd': {'avg': null, 'source': null},
+          'vo2_max': {'avg': null},
         });
         if (marker != null) {
           await db

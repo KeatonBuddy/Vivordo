@@ -967,12 +967,8 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
   );
 
   Widget hrvCard(String kind, double avg, double? prior) {
-    final device = switch (kind) {
-      'rmssd:whoop' => 'WHOOP',
-      'rmssd:fitbit' => 'Fitbit',
-      _ => 'Apple Watch',
-    };
-    final when = kind == 'sdnn' ? 'daytime readings' : 'overnight';
+    final device = hrvDevice(kind);
+    final when = hrvWhen(kind);
     final change = prior == null ? null : (avg - prior).round();
     final period = switch (rangeIndex) {
       0 => 'yesterday',
