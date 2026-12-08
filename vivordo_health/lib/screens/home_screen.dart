@@ -826,6 +826,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         activeCalories: 0,
         healthExerciseMinutes: null,
         latestHeartRate: null,
+        moodScore: null,
+        moodLoading: true,
         moodLogged: true,
       );
     }
@@ -947,6 +949,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               healthExerciseMinutes: (exerciseTimeMap?['healthSum'] as num?)
                   ?.toDouble(),
               latestHeartRate: latestHeartRate,
+              moodScore: savedMoodScore,
+              moodLoading: loading,
               // The check-in row asks first; a loading day asks nothing.
               moodLogged:
                   loading ||
@@ -1134,6 +1138,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required int activeCalories,
     required double? healthExerciseMinutes,
     required LatestHeartRateReading? latestHeartRate,
+    required double? moodScore,
+    required bool moodLoading,
     required bool moodLogged,
     List<SleepPeriod> sleepNights = const [],
     Map? checkIn,
@@ -1163,6 +1169,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   sleepIsWhoop: sleepIsWhoop,
                   latestHeartRate: latestHeartRate,
                   steps: steps,
+                  moodScore: moodScore,
+                  moodLoading: moodLoading,
                 ),
                 _buildCheckIn(checkIn),
               ],
@@ -1712,6 +1720,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool sleepIsWhoop,
     required LatestHeartRateReading? latestHeartRate,
     required int? steps,
+    required double? moodScore,
+    required bool moodLoading,
   }) => ListenableBuilder(
     listenable: Listenable.merge([_scoreDays, _planNow]),
     builder: (context, _) {
@@ -1760,6 +1770,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     : NumberFormat.decimalPattern().format(steps),
                 label: 'Steps',
                 onTap: () => _push(const StepsDetailScreen()),
+              ),
+              (
+                icon: CupertinoIcons.smiley,
+                color: const Color(0xFFFFC98A),
+                // Words mode shows the check-in's word, not its score.
+                value: moodScore == null
+                    ? (moodLoading ? null : 'Check in')
+                    : showNumbers
+                    ? moodScore.round().toString()
+                    : MetricsService.moodLabelForScore(moodScore),
+                label: 'Mood',
+                onTap: _showMoodCheck,
               ),
             ],
           ),

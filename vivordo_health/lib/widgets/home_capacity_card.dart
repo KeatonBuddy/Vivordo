@@ -550,7 +550,7 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
       color: Colors.white.withValues(alpha: .12),
       borderRadius: BorderRadius.circular(14),
     ),
-    // Three columns: past this size the labels would only truncate.
+    // Four columns: past this size the labels would only truncate.
     child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.25,
       child: Row(
@@ -566,13 +566,13 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
                   onTap: v.onTap,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 7,
                       vertical: 10,
                     ),
                     child: Row(
                       children: [
-                        Icon(v.icon, color: v.color, size: 17),
-                        const SizedBox(width: 7),
+                        Icon(v.icon, color: v.color, size: 16),
+                        const SizedBox(width: 5),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
