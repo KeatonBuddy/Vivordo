@@ -152,6 +152,30 @@ void main() {
     expect(find.text('October'), findsOneWidget);
   });
 
+  testWidgets('capacity shows what was left after the day\'s Effort', (
+    tester,
+  ) async {
+    Map<String, dynamic> day(int score, int effort) => {
+      ...capacity(score),
+      'effort': {'total': effort},
+    };
+    await pump(tester, {'2026-10-13': day(82, 50), '2026-10-14': day(60, 90)});
+    expect(find.text('Left at end of day'), findsOneWidget);
+    // (32 + 0) / 2 left, (50 + 90) / 2 Effort: never below nothing left.
+    expect(
+      find.text(
+        'Left 16 at the end of the day · Effort 70. Tap a day to see why.',
+      ),
+      findsOneWidget,
+    );
+    final chart = tester.getRect(find.byType(CustomPaint).last);
+    await tester.tapAt(
+      Offset(chart.left + (chart.width - 30) * 1.5 / 7, chart.center.dy),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Left 32 at the end · Effort 50'), findsOneWidget);
+  });
+
   testWidgets('planned vs actual counts days that ran over', (tester) async {
     await pump(
       tester,

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,12 +10,12 @@ import 'package:vivordo_health/theme/vivordo_theme.dart';
 
 import '../src/utils/day_key.dart';
 import '../src/utils/chart_text.dart';
-import '../src/utils/smooth_chart_path.dart';
 import 'apple_ui.dart';
 
 /// Which score a [ScoreHistory] charts.
 enum ScoreHistoryKind {
-  /// `scores_daily.capacity.score` as a line against the usual band.
+  /// A bar per day: `scores_daily.capacity.score` (where the day started)
+  /// with what was left at the end filled in, and that day's Effort beside it.
   capacity,
 
   /// `scores_daily.effort.total` as a bar per day against the usual line.
@@ -141,7 +140,19 @@ Future<String?> _firestoreEarliest(String collection) async {
 }
 
 /// One day's values on the chart.
-typedef _Day = ({DateTime day, double? value, double? planned, String detail});
+typedef _Day = ({
+  DateTime day,
+  double? value,
+  double? planned,
+
+  /// Capacity only: the day's Effort, which is what it took off [value].
+  double? effort,
+  String detail,
+});
+
+/// What a day that started at [start] had left after [effort].
+double capacityAtEnd(double start, double effort) =>
+    math.max(0, start - effort);
 
 typedef _Setup = ({DateTime? earliest, double? usual});
 
@@ -166,6 +177,9 @@ const _purple = Color(0xFF7F77DD);
 const _line = Color(0xFFA99BFF);
 const _orange = Color(0xFFF08A5D);
 const _grey = Color(0xFF85859B);
+
+/// How faint the "started with" part of a Capacity bar is.
+const _startAlpha = .3;
 
 /// What a chart needs before its first page: the first saved day, and for
 /// Effort the usual worked out from the 28 days before [today].
@@ -256,11 +270,18 @@ _Day _dayOf(
         ])
           if ((parts?[key] as num?) case final num v when v < 60) '$name low',
       ];
+      final spent = future || score == null ? null : effortTotal;
       return (
         day: day,
         value: future ? null : score,
         planned: null,
+        effort: spent,
         detail: [
+          if (spent != null) ...[
+            'Left ${capacityAtEnd(score!, spent).round()} '
+                '${DateUtils.isSameDay(day, today) ? 'so far' : 'at the end'}',
+            'Effort ${spent.round()}',
+          ],
           if (sleep != null) 'Slept ${sleep.toStringAsFixed(1)} h',
           ...low,
           if (capacity?['provisional'] == true) 'estimated',
@@ -272,6 +293,7 @@ _Day _dayOf(
         day: day,
         value: future ? null : effortTotal,
         planned: null,
+        effort: null,
         detail: effort == null
             ? ''
             : [
@@ -286,6 +308,7 @@ _Day _dayOf(
         day: day,
         value: future || plan == null ? null : effortTotal,
         planned: future ? null : plan,
+        effort: null,
         detail: plan == null || effortTotal == null
             ? ''
             : 'Planned ${plan.round()} · took ${effortTotal.round()}',
@@ -481,6 +504,42 @@ class _ScoreHistoryState extends State<ScoreHistory> {
               ),
             ),
           ),
+          if (widget.kind == ScoreHistoryKind.capacity)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 4,
+                children: [
+                  for (final (color, label) in [
+                    (_purple.withValues(alpha: _startAlpha), 'Started with'),
+                    (_purple, 'Left at end of day'),
+                    (_orange, 'Effort'),
+                  ])
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           FutureBuilder(
             future: _page(_back),
             initialData: _kept(_back),
@@ -562,7 +621,6 @@ class _Chart extends StatelessWidget {
               selected: selected,
               labelColor: context.vivordoColors.textSecondary,
               gridColor: context.vivordoColors.border,
-              cardColor: context.vivordoColors.card,
               dark: Theme.of(context).brightness == Brightness.dark,
               // Painted text doesn't inherit the theme's font.
               fontFamily: DefaultTextStyle.of(context).style.fontFamily,
@@ -583,7 +641,6 @@ class _ChartPainter extends CustomPainter {
     required this.selected,
     required this.labelColor,
     required this.gridColor,
-    required this.cardColor,
     required this.dark,
     this.fontFamily,
   });
@@ -593,7 +650,7 @@ class _ChartPainter extends CustomPainter {
   final DateTime today;
   final double? usual;
   final int? selected;
-  final Color labelColor, gridColor, cardColor;
+  final Color labelColor, gridColor;
   final bool dark;
   final String? fontFamily;
 
@@ -635,15 +692,10 @@ class _ChartPainter extends CustomPainter {
     final top = kind == ScoreHistoryKind.capacity
         ? 100.0
         : math.max(10.0, values.fold<double>(0, math.max) * 1.15);
-    // Capacity mostly sits between 50 and 100: start the axis a step below
-    // the lowest point so the line isn't squeezed into the top.
-    final bottom = kind == ScoreHistoryKind.capacity && values.isNotEmpty
-        ? math.max(
-            0.0,
-            ((values.fold<double>(100, math.min) - 10) / 10).floor() * 10.0,
-          )
-        : 0.0;
-    double y(double v) => h - ((v - bottom) / (top - bottom)) * h;
+    // Capacity's bars stand on 0, with room above for a week's numbers.
+    const bottom = 0.0;
+    final pad = kind == ScoreHistoryKind.capacity ? 16.0 : 0.0;
+    double y(double v) => h - ((v - bottom) / (top - bottom)) * (h - pad);
     final grid = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
@@ -659,7 +711,10 @@ class _ChartPainter extends CustomPainter {
         Paint()
           ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .08),
       );
-      _label('${top.round()}', labelColor).paint(canvas, Offset(width + 4, 0));
+      _label(
+        '${top.round()}',
+        labelColor,
+      ).paint(canvas, Offset(width + 4, y(top) - 6));
       final floor = _label('${bottom.round()}', labelColor);
       floor.paint(canvas, Offset(width + 4, h - floor.height));
       if (usualValue != null) {
@@ -680,99 +735,59 @@ class _ChartPainter extends CustomPainter {
 
     switch (kind) {
       case ScoreHistoryKind.capacity:
-        // One smooth line through the saved mornings (missed days are
-        // joined), faded underneath, like the Stress and Heart rate charts.
-        final saved = [
-          for (final (i, d) in days.indexed)
-            if (d.value case final v?)
-              (i: i, v: v, p: Offset(slot * (i + .5), y(v))),
-        ];
-        if (saved.isEmpty) break;
-        final points = [for (final s in saved) s.p];
-        final path = smoothChartPath(points);
-        if (points.length > 1) {
-          canvas.drawPath(
-            Path.from(path)
-              ..lineTo(points.last.dx, h)
-              ..lineTo(points.first.dx, h)
-              ..close(),
-            Paint()
-              ..shader = ui.Gradient.linear(Offset(0, y(top)), Offset(0, h), [
-                _purple.withValues(alpha: .22),
-                _purple.withValues(alpha: 0),
-              ]),
-          );
-        }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = _purple
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = days.length > 40 ? 2.5 : 3
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
+        // Per day: a faint bar up to where it started, filled to what was
+        // left at the end, and the Effort that took the difference beside it.
+        final week = days.length <= 7;
+        final gap = week ? 3.0 : 1.0;
+        final wide = math.min(18.0, slot * .46);
+        final thin = math.min(9.0, slot * .26);
+        final radius = Radius.circular(math.min(5, wide / 2));
+        void bar(double x, double w, double v, Color color) => canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTRB(x, y(math.min(v, top)), x + w, h),
+            topLeft: radius,
+            topRight: radius,
+          ),
+          Paint()..color = color,
         );
-        // A dot per morning on a week; on longer pages only low mornings
-        // (orange) and today.
-        final ring = Paint()..color = cardColor;
-        for (final s in saved) {
-          final low = s.v < 50;
-          final isToday = DateUtils.isSameDay(days[s.i].day, today);
-          final on = s.i == selected;
-          if (!on && !low && !isToday && days.length > 10) continue;
-          final r = on
-              ? 6.0
-              : isToday
-              ? 5.0
-              : days.length > 10
-              ? 3.0
-              : 4.0;
-          canvas.drawCircle(s.p, r + 2, ring);
-          canvas.drawCircle(s.p, r, Paint()..color = low ? _orange : _purple);
-        }
-        final pick = selected;
-        if (pick != null && days[pick].value != null) {
-          final p = Offset(slot * (pick + .5), y(days[pick].value!));
-          canvas.drawLine(
-            Offset(p.dx, 0),
-            Offset(p.dx, h),
-            Paint()
-              ..color = (dark ? Colors.white : Colors.black).withValues(
-                alpha: .15,
+        for (final (i, d) in days.indexed) {
+          final start = d.value;
+          if (start == null) continue;
+          final left = slot * (i + .5) - (wide + gap + thin) / 2;
+          final dim = selected != null && i != selected ? .4 : 1.0;
+          bar(left, wide, start, _purple.withValues(alpha: _startAlpha * dim));
+          if (d.effort case final effort?) {
+            bar(
+              left,
+              wide,
+              capacityAtEnd(start, effort),
+              _purple.withValues(alpha: dim),
+            );
+            bar(
+              left + wide + gap,
+              thin,
+              effort,
+              _orange.withValues(alpha: dim),
+            );
+          }
+          if (week || i == selected) {
+            final text = _label(
+              '${start.round()}',
+              (dark ? Colors.white : Colors.black).withValues(alpha: dim),
+              size: 11,
+              weight: FontWeight.w800,
+            );
+            text.paint(
+              canvas,
+              Offset(
+                (left + wide / 2 - text.width / 2).clamp(
+                  0.0,
+                  width - text.width,
+                ),
+                y(start) - text.height - 1,
               ),
-          );
-          canvas.drawCircle(p, 8, ring);
-          canvas.drawCircle(
-            p,
-            6,
-            Paint()..color = days[pick].value! < 50 ? _orange : _purple,
-          );
-          final text = _label(
-            '${days[pick].value!.round()}',
-            dark ? Colors.white : Colors.black,
-            size: 13,
-            weight: FontWeight.w800,
-          );
-          final w = text.width + 18, bh = text.height + 10;
-          final left = (p.dx - w / 2).clamp(0.0, width - w);
-          final topY = (p.dy - bh - 14).clamp(0.0, h - bh);
-          final box = RRect.fromRectAndRadius(
-            Rect.fromLTWH(left, topY, w, bh),
-            const Radius.circular(8),
-          );
-          canvas.drawRRect(
-            box,
-            Paint()..color = dark ? const Color(0xFF302B48) : Colors.white,
-          );
-          canvas.drawRRect(
-            box,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..color = (dark ? Colors.white : Colors.black).withValues(
-                alpha: .1,
-              ),
-          );
-          text.paint(canvas, Offset(left + 9, topY + 5));
+            );
+          }
         }
       case ScoreHistoryKind.effort:
         final w = math.max(2.0, slot * .6);
@@ -874,7 +889,6 @@ class _ChartPainter extends CustomPainter {
       old.selected != selected ||
       old.usual != usual ||
       old.labelColor != labelColor ||
-      old.cardColor != cardColor ||
       old.dark != dark ||
       old.fontFamily != fontFamily;
 }
@@ -942,6 +956,17 @@ class _Detail extends StatelessWidget {
         ScoreHistoryKind.plannedVsActual =>
           'Grey: planned that day · purple: what it took'
               '${planned.length < counted.length ? ' · days with nothing planned aren\'t counted' : ''}',
+        ScoreHistoryKind.capacity when counted.any((d) => d.effort != null) => () {
+          final spent = [
+            for (final d in counted)
+              if (d.effort != null) d,
+          ];
+          double mean(double Function(_Day) of) =>
+              spent.fold<double>(0, (s, d) => s + of(d)) / spent.length;
+          return 'Left ${mean((d) => capacityAtEnd(d.value!, d.effort!)).round()} '
+              'at the end of the day · Effort ${mean((d) => d.effort!).round()}. '
+              'Tap a day to see why.';
+        }(),
         _ => 'Tap a day to see why.',
       };
     }
