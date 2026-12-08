@@ -1185,10 +1185,6 @@ class _HeartRateCardState extends State<_HeartRateCard> {
                     start: widget.start,
                     end: widget.end,
                     spans: spans,
-                    names: [
-                      for (var i = 0; i < widget.exercises.length; i++)
-                        _trackName(widget.exercises, i),
-                    ],
                     zoneColors: {
                       for (final zone in WorkoutZone.values)
                         zone: _zoneColor(context, zone),
@@ -1468,7 +1464,6 @@ class _HeartRatePainter extends CustomPainter {
     required this.start,
     required this.end,
     required this.spans,
-    required this.names,
     required this.zoneColors,
     required this.belowColor,
     required this.gridColor,
@@ -1486,7 +1481,6 @@ class _HeartRatePainter extends CustomPainter {
   final DateTime start;
   final DateTime end;
   final List<WorkoutExerciseSpan>? spans;
-  final List<String> names;
   final Map<WorkoutZone, Color> zoneColors;
   final Color belowColor;
   final Color gridColor;
@@ -1576,25 +1570,19 @@ class _HeartRatePainter extends CustomPainter {
         Paint()
           ..color = on ? _summaryPurple : _summaryPurple.withValues(alpha: .14),
       );
-      // The name if it fits, else its first word ("Incline"), else the
-      // exercise's number.
-      final name = names[span.index];
-      late TextPainter label;
-      for (final text in [name, name.split(' ').first, '${span.index + 1}']) {
-        label = TextPainter(
-          textScaler: chartTextScaler,
-          text: TextSpan(
-            text: text,
-            style: TextStyle(
-              color: on ? Colors.white : _summaryPurple,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
+      // The exercise's number, as on its card below; scrubbing names it.
+      final label = TextPainter(
+        textScaler: chartTextScaler,
+        text: TextSpan(
+          text: '${span.index + 1}',
+          style: TextStyle(
+            color: on ? Colors.white : _summaryPurple,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
           ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        if (label.width <= block.width - 8) break;
-      }
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
       label.paint(
         canvas,
         block.center - Offset(label.width / 2, label.height / 2),
