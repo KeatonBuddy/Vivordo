@@ -15,7 +15,7 @@ void main() {
     expect(returning.first, OnboardingStep.intro);
     expect(fresh, isNot(contains(OnboardingStep.intro)));
     expect(fresh.first, OnboardingStep.about);
-    expect(fresh.last, OnboardingStep.history);
+    expect(fresh.last, OnboardingStep.capacity);
   });
 
   test('onboarding is short; the rest is optional setup afterwards', () {
@@ -23,12 +23,13 @@ void main() {
       OnboardingStep.about,
       OnboardingStep.health,
       OnboardingStep.history,
+      OnboardingStep.capacity,
     ]);
     // Every other step is offered after onboarding, none twice.
-    expect(
-      {...onboardingSteps({'onboardingCompleted': true}), ...setupSteps},
-      OnboardingStep.values.toSet(),
-    );
+    expect({
+      ...onboardingSteps({'onboardingCompleted': true}),
+      ...setupSteps,
+    }, OnboardingStep.values.toSet());
     expect(setupSteps, isNot(contains(OnboardingStep.history)));
   });
 }

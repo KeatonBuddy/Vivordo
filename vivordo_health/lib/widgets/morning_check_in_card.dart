@@ -265,6 +265,54 @@ class _CheckInQuestions extends StatelessWidget {
   }
 }
 
+/// The two questions on their own, for onboarding's first Capacity.
+class CheckInQuickQuestions extends StatelessWidget {
+  const CheckInQuickQuestions({
+    super.key,
+    required this.feel,
+    required this.sleep,
+    required this.onFeel,
+    required this.onSleep,
+  });
+
+  final String? feel, sleep;
+  final ValueChanged<String> onFeel, onSleep;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: context.vivordoColors.textPrimary,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        label('How did you sleep?'),
+        _CheckInOptions(
+          labels: sleepCheckInScores.keys.toList(),
+          icons: _sleepIcons,
+          selected: sleep,
+          onSelect: onSleep,
+        ),
+        label('How do you feel?'),
+        _CheckInOptions(
+          labels: feelCheckInLabels,
+          icons: _feelIcons,
+          selected: feel,
+          onSelect: onFeel,
+        ),
+      ],
+    );
+  }
+}
+
 /// Bedtime and wake time for a night no device recorded. Saved (through
 /// [onChanged]) once both are set and make a night; a pair that doesn't
 /// says so instead.

@@ -35,6 +35,7 @@ import 'screens/login_screen.dart';
 import 'widgets/duo_layout.dart';
 import 'screens/signup_screen.dart';
 import 'screens/onboarding_flow_screen.dart';
+import 'screens/story_intro_live.dart';
 import 'screens/email_verification_screen.dart';
 import 'screens/force_update_screen.dart';
 import 'screens/circle_screen.dart';
@@ -654,8 +655,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         // Everyone, new or existing, signing in by email, Apple or Google,
         // completes the current onboarding once.
         if (needsOnboarding(data)) {
-          return OnboardingFlowScreen(
-            userDoc: data,
+          return LiveStoryIntro(
+            uid: user.uid,
             onFinished: () async {
               // Onboarding covers what's new, so skip this release's recap.
               await _persistWhatsNewSeen(user.uid);

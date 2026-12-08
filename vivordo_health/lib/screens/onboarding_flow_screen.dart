@@ -13,6 +13,7 @@ import '../src/services/calendar_service.dart';
 import '../src/services/day_record_service.dart';
 import '../src/services/fitbit_service.dart';
 import '../src/services/health_service.dart';
+import '../src/services/metrics_service.dart';
 import '../src/services/notification_service.dart';
 import '../src/services/outlook_calendar_service.dart';
 import '../src/services/personal_profile_service.dart';
@@ -21,9 +22,12 @@ import '../src/services/whoop_service.dart';
 import '../src/utils/day_key.dart';
 import '../src/utils/day_wrap_up.dart';
 import '../src/utils/history_findings.dart';
+import '../src/utils/server_capacity.dart';
 import '../src/utils/sleep_schedule.dart';
 import '../widgets/apple_ui.dart';
 import '../widgets/birth_year_picker.dart';
+import '../widgets/first_capacity.dart';
+import '../widgets/morning_check_in_card.dart';
 import '../widgets/outlook_connect.dart';
 import '../widgets/privacy_support_links.dart';
 import '../widgets/sleep_schedule_editor.dart';
@@ -49,6 +53,7 @@ enum OnboardingStep {
   scores,
   notifications,
   history,
+  capacity,
 }
 
 /// The required steps for this user, kept short so people see what Vivordo
@@ -59,11 +64,14 @@ List<OnboardingStep> onboardingSteps(Map<String, dynamic>? userDoc) => [
   OnboardingStep.about,
   OnboardingStep.health,
   OnboardingStep.history,
+  OnboardingStep.capacity,
 ];
 
 /// Optional setup after onboarding, from Home's "Finish setting up" card
 /// (`setupPending` on the user doc) and all of it also in Settings.
 const setupSteps = [
+  // Onboarding (LiveStoryIntro) no longer asks these.
+  OnboardingStep.about,
   OnboardingStep.wrapUp,
   OnboardingStep.sleep,
   OnboardingStep.calendar,
@@ -145,6 +153,23 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
   bool? _historyCalendar;
   bool _historyDone = false;
   HistoryFindings? _findings;
+
+  /// The capacity step: today's check-in answers, when it has to ask.
+  String? _feel, _sleepAnswer;
+  late final Stream<ServerCapacity?> _todayCapacity = _userRef
+      .collection('scores_daily')
+      .where(
+        FieldPath.documentId,
+        isGreaterThanOrEqualTo: localDayKey(
+          DateTime.now().subtract(const Duration(days: 90)),
+        ),
+      )
+      .snapshots()
+      .map(
+        (snapshot) => serverCapacityFor({
+          for (final doc in snapshot.docs) doc.id: doc.data(),
+        }, localDayKey(DateTime.now())),
+      );
 
   Map<String, dynamic> get _preferences =>
       (widget.userDoc?['preferences'] as Map?)?.cast<String, dynamic>() ??
@@ -757,6 +782,7 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
       ],
     ),
     OnboardingStep.history => _historyPage(),
+    OnboardingStep.capacity => _capacityPage(),
     OnboardingStep.notifications => _StepLayout(
       kicker: 'Almost done',
       title: 'Stay in the loop',
@@ -869,8 +895,7 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
         title: "You're all set",
         body: _healthConnected
             ? 'Vivordo is reading your $_healthName data and will learn your '
-                  'usual over the next couple of weeks. Your first Capacity '
-                  'arrives tomorrow.'
+                  'usual over the next couple of weeks.'
             : 'Vivordo will learn your usual over the next couple of weeks.',
         primary: 'Continue',
         onPrimary: _busy ? null : () => _next(),
@@ -983,6 +1008,120 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
         ],
       ],
     );
+  }
+
+  // The last step: today's Capacity (docs/scores.md §4), which the history
+  // step has just scored; without last night's sleep, the two check-in
+  // questions give it.
+  Widget _capacityPage() => StreamBuilder<ServerCapacity?>(
+    stream: _todayCapacity,
+    builder: (context, snapshot) {
+      final capacity = snapshot.data;
+      final onDone = _busy ? null : () => _next();
+      return switch (firstCapacityState(
+        hasScore: capacity != null,
+        importing:
+            snapshot.connectionState == ConnectionState.waiting ||
+            (_healthConnected && !_historyDone),
+        answered: _feel != null && _sleepAnswer != null,
+        checkInOpen: morningCheckInOpen(DateTime.now()),
+      )) {
+        FirstCapacityState.score => _StepLayout(
+          kicker: 'Today',
+          title: 'Your Capacity today',
+          body:
+              'What you have for today. Your day spends it, and sleep fills '
+              'it back up.',
+          primary: 'Continue',
+          onPrimary: onDone,
+          children: [
+            FirstCapacityCard(capacity: capacity!, showNumbers: _showNumbers),
+            if (capacity.usual == null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'An early read. It gets sharper over your first two weeks.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.vivordoColors.textSecondary,
+                ),
+              ),
+            ],
+          ],
+        ),
+        FirstCapacityState.working => _StepLayout(
+          kicker: 'Today',
+          title: "Working out today's Capacity",
+          body: 'This takes a moment the first time.',
+          primary: 'Continue',
+          onPrimary: onDone,
+          children: const [
+            SizedBox(height: 24),
+            Center(child: CupertinoActivityIndicator(radius: 14)),
+          ],
+        ),
+        FirstCapacityState.ask => _StepLayout(
+          kicker: 'Today',
+          title: 'Two quick questions',
+          body:
+              "There's no sleep from last night to read yet, so your answers "
+              "give today's Capacity.",
+          primary: 'Continue',
+          onPrimary: null,
+          secondary: 'Skip for now',
+          onSecondary: onDone,
+          children: [
+            CheckInQuickQuestions(
+              feel: _feel,
+              sleep: _sleepAnswer,
+              onFeel: (label) {
+                setState(() => _feel = label);
+                unawaited(
+                  _saveCheckIn({
+                    'feel': MetricsService.moodScoreForLabel(label),
+                  }, mood: label),
+                );
+              },
+              onSleep: (label) {
+                setState(() => _sleepAnswer = label);
+                unawaited(_saveCheckIn({'sleep': sleepCheckInScores[label]!}));
+              },
+            ),
+          ],
+        ),
+        FirstCapacityState.later => _StepLayout(
+          kicker: 'All set',
+          title: 'Your first Capacity arrives in the morning',
+          body: 'Vivordo works it out from your night, once the day starts.',
+          primary: 'Continue',
+          onPrimary: onDone,
+        ),
+      };
+    },
+  );
+
+  /// Saves answers to today's `metrics_daily.morning_check_in`, which the
+  /// server's Capacity reads (as Home's check-in does).
+  Future<void> _saveCheckIn(Map<String, Object> fields, {String? mood}) async {
+    try {
+      await Future.wait([
+        _userRef
+            .collection('metrics_daily')
+            .doc(localDayKey(DateTime.now()))
+            .set({'morning_check_in': fields}, SetOptions(merge: true)),
+        if (mood != null) MetricsService.saveMoodCheckIn(mood),
+      ]);
+    } catch (error) {
+      debugPrint('Onboarding check-in failed: $error');
+      if (mounted) {
+        setState(() => _feel = _sleepAnswer = null);
+        showToast(
+          context,
+          "Couldn't save your answers. Try again.",
+          kind: ToastKind.error,
+        );
+      }
+    }
   }
 
   Future<void> _startHistory() async {
