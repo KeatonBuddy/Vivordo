@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vivordo_health/src/services/assistant_actions.dart';
+import 'package:vivordo_health/src/services/calendar_service.dart';
 import 'package:vivordo_health/src/services/panda_prompts.dart';
 
 void main() {
@@ -22,5 +23,41 @@ void main() {
 
     // Anything else is ignored, so it lands in the default calendar.
     expect(PandaPrompts.calendarActionFrom(create('icloud'))!.calendar, isNull);
+  });
+
+  test('a new event can go in a calendar named from CALENDARS', () {
+    final family = PandaPrompts.calendarActionFrom({
+      ...create('google'),
+      'calendar_name': 'Family',
+    })!;
+    expect(family.calendarName, 'Family');
+    expect(calendarActionSummary(family), 'Create “Run” in Family');
+    expect(
+      PandaPrompts.calendarActionFrom({
+        ...create(),
+        'calendar_name': ' ',
+      })!.calendarName,
+      isNull,
+    );
+  });
+
+  test('CALENDARS lists each calendar with its account and the default', () {
+    const calendars = [
+      WritableCalendar(
+        id: 'rob@gmail.com',
+        name: 'rob@gmail.com',
+        isPrimary: true,
+      ),
+      WritableCalendar(id: 'fam@group', name: 'Family', isPrimary: false),
+      WritableCalendar(id: 'outlook:AAA', name: 'Work', isPrimary: false),
+    ];
+    expect(
+      PandaPrompts.calendarsContext(calendars, 'primary'),
+      'rob@gmail.com (Google) - default\nFamily (Google)\nWork (Outlook)',
+    );
+    expect(
+      PandaPrompts.calendarsContext(calendars, 'outlook:AAA'),
+      'rob@gmail.com (Google)\nFamily (Google)\nWork (Outlook) - default',
+    );
   });
 }

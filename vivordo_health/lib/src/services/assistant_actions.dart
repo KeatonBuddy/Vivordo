@@ -231,6 +231,8 @@ Future<String> applyWorkoutAction(Map<String, dynamic> action) async {
 String calendarActionSummary(PandaCalendarAction action) =>
     switch (action.operation) {
       PandaCalendarOperation.create => switch (action.calendar) {
+        _ when action.calendarName != null =>
+          'Create “${action.title}” in ${action.calendarName}',
         'outlook' => 'Create “${action.title}” in Outlook',
         'google' => 'Create “${action.title}” in Google Calendar',
         _ => 'Create “${action.title}”',
@@ -248,12 +250,14 @@ Future<void> applyCalendarAction(PandaCalendarAction action) async {
       start: action.start!,
       end: action.end!,
       recurrence: action.recurrence,
-      calendarId: switch (action.calendar) {
-        final String account => await CalendarService.defaultCalendarIdIn(
-          account,
-        ),
-        null => null,
-      },
+      calendarId: action.calendarName != null
+          ? await _calendarIdNamed(action.calendarName!, action.calendar)
+          : switch (action.calendar) {
+              final String account => await CalendarService.defaultCalendarIdIn(
+                account,
+              ),
+              null => null,
+            },
     );
     return;
   }
@@ -269,6 +273,27 @@ Future<void> applyCalendarAction(PandaCalendarAction action) async {
       recurrence: action.recurrence == 'none' ? null : action.recurrence,
     );
   }
+}
+
+/// The id of the writable calendar called [name], in [account] ('google' or
+/// 'outlook') when given.
+Future<String> _calendarIdNamed(String name, String? account) async {
+  final matches = (await CalendarService.getWritableCalendars())
+      .where(
+        (c) =>
+            c.name.toLowerCase() == name.toLowerCase() &&
+            (account == null ||
+                c.id.startsWith('outlook:') == (account == 'outlook')),
+      )
+      .toList();
+  if (matches.length != 1) {
+    throw StateError(
+      matches.isEmpty
+          ? 'I can’t add events to “$name”. Check it’s connected and that you can edit it.'
+          : 'More than one calendar is called “$name”. Say which account.',
+    );
+  }
+  return matches.single.id;
 }
 
 Future<gcal.Event> _findCalendarEvent(PandaCalendarAction action) async {

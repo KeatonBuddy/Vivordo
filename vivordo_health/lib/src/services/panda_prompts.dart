@@ -310,6 +310,33 @@ class PandaPrompts {
     }
   }
 
+  /// The calendars a new event can go in, for the CALENDARS context; null
+  /// when none can be read.
+  static Future<String?> fetchCalendarsContext() async {
+    try {
+      final (calendars, defaultId) = await (
+        CalendarService.getWritableCalendars(),
+        CalendarService.defaultCalendarId(),
+      ).wait.timeout(const Duration(seconds: 12));
+      final context = calendarsContext(calendars, defaultId);
+      return context.isEmpty ? null : context;
+    } catch (e) {
+      if (kDebugMode) debugPrint('[calendars] background fetch failed: $e');
+      return null;
+    }
+  }
+
+  /// One line per calendar, `Name (Google)` or `Name (Outlook)`, with
+  /// ` - default` on the one new events go to unless the user names another.
+  static String calendarsContext(
+    List<WritableCalendar> calendars,
+    String defaultId,
+  ) => [
+    for (final c in calendars)
+      '${c.name} (${c.id.startsWith('outlook:') ? 'Outlook' : 'Google'})'
+          '${c.id == defaultId || (defaultId == 'primary' && c.isPrimary) ? ' - default' : ''}',
+  ].join('\n');
+
   /// Immediate session built from the payload alone — NO LLM call.
   ///
   /// [hasSpikes] false → nothing to analyze (chat is already final).
@@ -976,6 +1003,10 @@ class PandaPrompts {
       recurrence: raw['recurrence']?.toString().trim() ?? 'none',
       calendar: switch (raw['calendar']) {
         'google' || 'outlook' => raw['calendar'] as String,
+        _ => null,
+      },
+      calendarName: switch (raw['calendar_name']?.toString().trim()) {
+        final String name when name.isNotEmpty => name,
         _ => null,
       },
     );

@@ -116,6 +116,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   // Context only the app has, sent with each message.
   PandaSessionData? _session;
   String? _schedule;
+  String? _calendars;
   String? _priorities;
   DateTime? _prioritiesAt;
   ScreenInsight? _screen;
@@ -266,6 +267,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         if (mounted) setState(() => _schedule = schedule);
       }),
     );
+    unawaited(PandaPrompts.fetchCalendarsContext().then((c) => _calendars = c));
     try {
       final boot = await _svc.startSession(
         analyzeSpikes: _screen == null,
@@ -397,6 +399,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           : '',
       'insights': _session?.insightsContext ?? '',
       'schedule': _schedule ?? '',
+      'calendars': _calendars ?? '',
       'priorities': await _prioritiesContext(),
       'spikes': spikes.isEmpty
           ? ''
@@ -643,7 +646,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
         doc,
         index,
         'failed',
-        error.toString().replaceFirst(RegExp(r'^\w+Error: '), ''),
+        error is StateError
+            ? error.message
+            : error.toString().replaceFirst(RegExp(r'^\w+Error: '), ''),
       );
     } finally {
       if (mounted) setState(() => _runningActions.remove(key));

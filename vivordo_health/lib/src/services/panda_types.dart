@@ -93,6 +93,7 @@ class PandaCalendarAction {
     this.end,
     this.recurrence = 'none',
     this.calendar,
+    this.calendarName,
   });
 
   final PandaCalendarOperation operation;
@@ -105,6 +106,10 @@ class PandaCalendarAction {
   /// 'google' or 'outlook' when the user named the account a new event goes
   /// in; null for their default calendar.
   final String? calendar;
+
+  /// The exact name of the calendar a new event goes in, when the user named
+  /// one (from the CALENDARS context); null for the default.
+  final String? calendarName;
 }
 
 /// Full structured reply from a single dialogue turn.

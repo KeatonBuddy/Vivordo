@@ -435,6 +435,21 @@ test("propose_calendar_change checks creates and finds existing events in SCHEDU
   assert.match(planCalendar({operation: "update", target_title: "Gym"}, r).result, /nothing to change/);
 });
 
+test("propose_calendar_change puts a new event in a calendar the user names", () => {
+  const calendars = "rob@gmail.com (Google) - default\nFamily (Google)\nFamily (Outlook)\nWork (Outlook)";
+  const r = req({context: {calendars}});
+  const run = {operation: "create", title: "Run", start: "2026-10-02T18:00", end: "2026-10-02T18:45"};
+  assert.deepEqual(planCalendar({...run, calendar_name: "work"}, r).action,
+      {type: "calendar", ...run, calendar: "outlook", calendar_name: "Work"});
+  assert.match(planCalendar({...run, calendar_name: "work"}, r).result, /in "Work"/);
+  // Two accounts have a Family calendar: the account settles it.
+  assert.match(planCalendar({...run, calendar_name: "Family"}, r).result, /more than one calendar/);
+  assert.equal(planCalendar({...run, calendar_name: "Family", calendar: "google"}, r).action.calendar_name, "Family");
+  assert.match(planCalendar({...run, calendar_name: "Holidays"}, r).result, /no calendar with that name/);
+  // Older builds send no CALENDARS, so a named calendar can't be checked.
+  assert.match(planCalendar({...run, calendar_name: "Work"}, req()).result, /no calendar with that name/);
+});
+
 test("several proposals reach the app as actions, plus legacy fields; none on a crisis turn", async () => {
   const db = fakeDb({docs: {[`${items("2026-09-24")}/deck`]: {title: "Finalize pitch deck", source: "manual"}}});
   const schedule = "Fri 2026-10-02: 14:00–15:00 Gym";

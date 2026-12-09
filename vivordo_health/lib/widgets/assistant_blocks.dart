@@ -238,6 +238,8 @@ class ActionCard extends StatelessWidget {
     if (action['type'] == 'calendar') {
       final head = switch (operation) {
         'create' => switch (action['calendar']) {
+          _ when action['calendar_name'] is String =>
+            'Add “$title” to ${action['calendar_name']}',
           'outlook' => 'Add “$title” to Outlook',
           'google' => 'Add “$title” to Google Calendar',
           _ => 'Add “$title” to your calendar',

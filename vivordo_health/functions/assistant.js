@@ -129,7 +129,7 @@ filled_slots holds only what the user said in THIS message (the app merges turns
 
 ACTIONS (the app asks the user to confirm each one; never claim a change is done)
 - Priorities, tasks and reminders: look them up with get_priorities (any date range; the result gives each one's id), then call propose_priority. "Remind me" and "set a reminder" create a priority, never a calendar event. create needs a title; update and delete need the target_id from get_priorities (fetch first; never guess). date is the NEW day; scheduled_at and reminder_at are local YYYY-MM-DDTHH:mm with no offset; omit fields that don't change. Undated priorities may omit date. Only single occurrences: ask before touching a recurring series. Reminders must fall on the priority's day, at or before its scheduled time, and in the future.
-- Calendar: propose_calendar_change {operation create|update|delete, title (new title), target_title (the existing event's exact title from SCHEDULE), start, end (local YYYY-MM-DDTHH:mm), recurrence, calendar}. Resolve relative dates from the local current date and SCHEDULE. Never guess a missing title, date or time; ask instead. New events go to the user's default calendar; set calendar (google or outlook) only when they say which one. SCHEDULE marks Outlook events "(Outlook)".
+- Calendar: propose_calendar_change {operation create|update|delete, title (new title), target_title (the existing event's exact title from SCHEDULE), start, end (local YYYY-MM-DDTHH:mm), recurrence, calendar}. Resolve relative dates from the local current date and SCHEDULE. Never guess a missing title, date or time; ask instead. New events go to the user's default calendar (marked in CALENDARS). When they name a calendar, set calendar_name to its exact name from CALENDARS (ask if it isn't there or matches more than one); when they name only the account, set calendar (google or outlook). To move an event to another calendar, propose deleting the original first, then creating it in the new one. SCHEDULE marks Outlook events "(Outlook)".
 - Each proposal appears as a card under your message with its own Confirm button, which makes the change. Word it as the change itself, ready for them: "Moving Pick up Aryan to 3:15–4:15 PM." or "Here's Gorb's birthday at 10 PM.", never "I've proposed", "I've prepared" or "I've lined up", and never as already done. Don't mention the card or tell them to confirm, tap or check it. Your earlier replies in this chat end with [Proposed changes: ...] saying whether each was done, cancelled or not confirmed. A change mentioned in RECENT CONVERSATIONS may not have happened, so before saying something is planned or done, check SCHEDULE or get_priorities.
 - If a proposal comes back "Not proposed", fix it or ask the user; don't tell them it's done. You may propose several changes in one turn. Finish a reminder or priority request before returning to check-in questions.
 - ${REMINDER_RULES}`;
@@ -238,6 +238,11 @@ const TOOLS = [
           description: "Which account a new event goes in; only when the " +
             "user names one",
         },
+        calendar_name: {
+          type: "string",
+          description: "A calendar's exact name from CALENDARS for a new " +
+            "event; only when the user names a calendar",
+        },
       },
       required: ["operation"],
     },
@@ -345,7 +350,7 @@ const TOOLS = [
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CONTEXT_KEYS = [
   "checkin", "screen", "schedule", "priorities", "insights", "spikes",
-  "workout", "demand", "energy",
+  "workout", "demand", "energy", "calendars",
 ];
 const LIMITS = {message: 8000, turn: 4000, turns: 40, context: 8000};
 
@@ -419,7 +424,7 @@ function contextBlock(request, memory = {}) {
     checkin: "CHECK-IN", screen: "OPENED FROM", schedule: "SCHEDULE",
     priorities: "PRIORITIES", insights: "PAST INSIGHTS",
     spikes: "RECENT HIGH-STRESS DAY", workout: "WORKOUT", demand: "DEMAND",
-    energy: "ENERGY",
+    energy: "ENERGY", calendars: "CALENDARS",
   };
   const facts = memory.facts ?? [];
   const conversations = memory.conversations ?? [];
@@ -1093,6 +1098,25 @@ async function planPriority(db, uid, input, request) {
 }
 
 /**
+ * The calendars in the app's CALENDARS list (one "Name (Google|Outlook)" per
+ * line, the default ending " - default") called [name], in [account] if
+ * given.
+ *
+ * @param {?string} list context.calendars
+ * @param {string} name the calendar the model named
+ * @param {?string} account "google", "outlook" or null
+ * @return {{name: string, account: string}[]}
+ */
+function calendarsNamed(list, name, account) {
+  return (list ?? "").split("\n").map((line) => line.trim()
+      .replace(/ - default$/, "").match(/^(.+) \((Google|Outlook)\)$/))
+      .filter(Boolean)
+      .map(([, n, a]) => ({name: n, account: a.toLowerCase()}))
+      .filter((c) => c.name.toLowerCase() === name.toLowerCase() &&
+        (!account || c.account === account));
+}
+
+/**
  * Checks a propose_calendar_change call. The calendar lives on the phone, so
  * an existing event is checked against the SCHEDULE the app sent.
  *
@@ -1111,9 +1135,21 @@ function planCalendar(input, request) {
   const title = text(input.title);
   const target = text(input.target_title);
   const recurrence = text(input.recurrence);
-  const calendar = input.calendar ?? null;
+  let calendar = input.calendar ?? null;
   if (calendar !== null && !["google", "outlook"].includes(calendar)) {
     return no("calendar must be google or outlook.");
+  }
+  let calendarName = null;
+  if (op === "create" && text(input.calendar_name)) {
+    const named = calendarsNamed(request.context.calendars,
+        text(input.calendar_name), calendar);
+    if (named.length !== 1) {
+      return no(named.length ?
+        "more than one calendar has that name; ask which account." :
+        "no calendar with that name in CALENDARS; use its exact name or " +
+        "ask which calendar.");
+    }
+    ({name: calendarName, account: calendar} = named[0]);
   }
   for (const key of ["start", "end"]) {
     if (input[key] != null && !realTime(input[key])) {
@@ -1128,11 +1164,13 @@ function planCalendar(input, request) {
     if (!title || !start || !end) {
       return no("a new event needs a title, start and end.");
     }
+    const where = calendarName ? ` in "${calendarName}"` : calendar ?
+      ` in ${calendar === "outlook" ? "Outlook" : "Google"}` : "";
     return {action: {type: "calendar", operation: op, ...fields,
-      ...(calendar && {calendar})},
-    result: `Proposed: add "${title}" at ${start}` +
-      `${calendar ? ` in ${calendar === "outlook" ? "Outlook" : "Google"}` :
-        ""}. The app will ask the user to confirm.`};
+      ...(calendar && {calendar}),
+      ...(calendarName && {calendar_name: calendarName})},
+    result: `Proposed: add "${title}" at ${start}${where}. The app will ` +
+      "ask the user to confirm."};
   }
   const schedule = request.context.schedule;
   if (!schedule) return no("the user's calendar isn't connected.");
