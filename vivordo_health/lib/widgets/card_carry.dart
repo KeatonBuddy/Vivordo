@@ -78,7 +78,7 @@ Future<void> pushCardCarry(
       guess: guess,
       flight: card == null
           ? null
-          : (progress, to, numberFont) => _CarryFlight(
+          : (progress, to, numberFont, unitStyle) => _CarryFlight(
               animation: progress,
               origin: origin,
               card: card,
@@ -86,6 +86,7 @@ Future<void> pushCardCarry(
               number: _rectOf(from.number)?.shift(origin),
               to: to,
               numberFont: numberFont,
+              unitStyle: unitStyle,
               iconChild: icon,
               iconAt: iconAt,
               iconInner: iconInner,
@@ -130,6 +131,7 @@ class _CarryHost extends StatefulWidget {
     Animation<double> progress,
     Rect? Function(CarryPart part) to,
     double? Function() numberFont,
+    TextStyle? Function() unitStyle,
   )?
   flight;
 
@@ -137,8 +139,7 @@ class _CarryHost extends StatefulWidget {
   State<_CarryHost> createState() => _CarryHostState();
 }
 
-class _CarryHostState extends State<_CarryHost>
-    with TickerProviderStateMixin {
+class _CarryHostState extends State<_CarryHost> with TickerProviderStateMixin {
   final _to = CarryKeys();
   late final _fly = AnimationController(vsync: this, duration: widget.duration);
   // Out, the card follows its own clock; back, the route's.
@@ -185,6 +186,22 @@ class _CarryHostState extends State<_CarryHost>
       _fonts[widget.page.runtimeType] ??
       _fonts[widget.like];
 
+  /// How the screen writes the unit after its number ("55" then " ms"),
+  /// as last seen.
+  static final _units = <Object, TextStyle>{};
+
+  TextStyle? _unit() =>
+      switch (_to.number.currentContext?.findRenderObject()) {
+        // Text.rich wraps the span it is given in one of its own.
+        RenderParagraph(
+          text: TextSpan(children: [TextSpan(children: [..., final unit])]),
+        ) =>
+          unit.style,
+        _ => null,
+      } ??
+      _units[widget.page.runtimeType] ??
+      _units[widget.like];
+
   Rect? _target(CarryPart part) => _live(part) ?? _known?[part];
 
   @override
@@ -203,6 +220,10 @@ class _CarryHostState extends State<_CarryHost>
       if (_font() case final font?) {
         _fonts[widget.page.runtimeType] = font;
         if (widget.like case final like?) _fonts[like] = font;
+      }
+      if (_unit() case final unit?) {
+        _units[widget.page.runtimeType] = unit;
+        if (widget.like case final like?) _units[like] = unit;
       }
     });
     // Up to where the screen's own card takes over.
@@ -265,7 +286,7 @@ class _CarryHostState extends State<_CarryHost>
             },
           ),
         ),
-        ?widget.flight?.call(_progress, _target, _font),
+        ?widget.flight?.call(_progress, _target, _font, _unit),
       ],
     ),
   );
@@ -349,6 +370,7 @@ class _CarryFlight extends StatelessWidget {
     required this.number,
     required this.to,
     required this.numberFont,
+    required this.unitStyle,
     this.iconChild,
     this.iconAt,
     this.iconInner,
@@ -362,6 +384,7 @@ class _CarryFlight extends StatelessWidget {
   final Rect? icon, number;
   final Rect? Function(CarryPart part) to;
   final double? Function() numberFont;
+  final TextStyle? Function() unitStyle;
   final Widget? iconChild, iconInner;
   final Widget Function(double t)? iconAt;
   final String? numberText;
@@ -413,6 +436,7 @@ class _CarryFlight extends StatelessWidget {
         final unit = target == null
             ? null
             : RegExp(r'^([\d,.]+)( \D+)$').firstMatch(text);
+        final small = unitStyle();
         final style = (numberStyle ?? const TextStyle()).copyWith(
           // Ends in the colour the screen writes it in.
           color: Color.lerp(numberStyle?.color ?? ink, ink, t),
@@ -436,26 +460,25 @@ class _CarryFlight extends StatelessWidget {
                 TextSpan(
                   text: unit?.group(1) ?? text,
                   children: [
-                    // The screen writes the unit small and light beside
-                    // the number, so it shrinks to that on the way.
-                    if (unit != null && size != null && font != null)
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.baseline,
-                        baseline: TextBaseline.alphabetic,
-                        // The screen sets the unit a little above the
-                        // number's baseline, and closer to it.
-                        child: Transform.translate(
-                          offset: Offset(-1.5, -4) * (size / font * t),
-                          child: Text(
-                            unit.group(2)!,
-                            style: style.copyWith(
-                              fontSize: lerpDouble(size, 17 * size / font, t),
-                              fontWeight: FontWeight.lerp(
-                                numberStyle?.fontWeight,
-                                FontWeight.normal,
-                                t,
-                              ),
-                            ),
+                    // The screen writes the unit small beside the number,
+                    // so it shrinks to that on the way: evenly, whatever
+                    // the number around it is growing by.
+                    if (unit != null && small?.fontSize != null)
+                      TextSpan(
+                        text: unit.group(2),
+                        style: TextStyle(
+                          fontSize:
+                              lerpDouble(style.fontSize, small!.fontSize, t)! /
+                              lerpDouble(1, grown, t)!,
+                          fontWeight: FontWeight.lerp(
+                            style.fontWeight,
+                            small.fontWeight ?? FontWeight.normal,
+                            t,
+                          ),
+                          color: Color.lerp(
+                            numberStyle?.color ?? ink,
+                            small.color ?? ink,
+                            t,
                           ),
                         ),
                       )

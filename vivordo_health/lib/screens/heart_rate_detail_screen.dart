@@ -9,7 +9,6 @@ import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/whoop_ble_heart_rate_service.dart';
 import 'package:vivordo_health/src/utils/hrv.dart';
@@ -47,28 +46,11 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
         : FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
   }();
 
-  static const _storage = FlutterSecureStorage();
-  static const _wearableCollapsedKey = 'heart_wearable_card_collapsed';
-  // Kept for the app session so reopening the screen doesn't wait on storage.
-  static bool? _savedWearableCollapsed;
-  bool? _wearableCollapsed = _savedWearableCollapsed;
-
   @override
   void initState() {
     super.initState();
     MetricHistoryView.preload();
     _heartDataStream = _heartDataSnapshots();
-    if (_wearableCollapsed == null) {
-      _storage
-          .read(key: _wearableCollapsedKey)
-          .catchError((Object _) => null)
-          .then((value) {
-            _savedWearableCollapsed = value == 'true';
-            if (mounted) {
-              setState(() => _wearableCollapsed = _savedWearableCollapsed);
-            }
-          });
-    }
     unawaited(
       WhoopBleHeartRateService.instance.startIfPaired().catchError(
         (Object _) {},
@@ -242,8 +224,8 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
         .map((day) => day.resting)
         .whereType<double>()
         .toList();
-    // Summary values and the graph use only the persisted screen snapshot.
-    // Incoming Bluetooth packets update only the live wearable card below.
+    // Low, average, high and the graph use only the persisted screen
+    // snapshot. Incoming Bluetooth packets update only the latest reading.
     final avg = average(storedReadings);
     final restingAvg = average(resting);
     final low = storedReadings.isEmpty
@@ -306,17 +288,22 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
           const SizedBox(height: 18),
           rangeSelector(),
           const SizedBox(height: 18),
-          // Hidden until the saved collapsed state loads, so it doesn't jump.
-          if (WhoopBleHeartRateService.isSupported &&
-              hasConnectedWearable &&
-              _wearableCollapsed != null) ...[
-            ValueListenableBuilder<WhoopBleState>(
-              valueListenable: WhoopBleHeartRateService.instance.state,
-              builder: (context, bleState, _) => wearableLiveCard(bleState),
+          ValueListenableBuilder<WhoopBleState>(
+            valueListenable: WhoopBleHeartRateService.instance.state,
+            builder: (context, bleState, _) => summary(
+              avg,
+              low,
+              high,
+              latest: storedEntries.isEmpty
+                  ? null
+                  : storedEntries.reduce(
+                      (a, b) => a.timestamp.isAfter(b.timestamp) ? a : b,
+                    ),
+              ble: WhoopBleHeartRateService.isSupported && hasConnectedWearable
+                  ? bleState
+                  : null,
             ),
-            const SizedBox(height: 18),
-          ],
-          summary(avg, low, high),
+          ),
           // W and M use the same card as 6M and Y, so the bars morph.
           if (rangeIndex == 0) ...[
             section('$rangeName trend'),
@@ -388,305 +375,87 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
     }
   }
 
-  void _toggleWearableCollapsed() {
-    final collapsed = !(_wearableCollapsed ?? false);
-    setState(() => _wearableCollapsed = _savedWearableCollapsed = collapsed);
-    unawaited(
-      _storage
-          .write(key: _wearableCollapsedKey, value: '$collapsed')
-          .catchError((Object _) {}),
-    );
-  }
-
   Future<void> _forgetWearable() =>
       WhoopBleHeartRateService.instance.stop(clearPairing: true);
 
-  Widget wearableLiveCard(WhoopBleState bleState) {
-    final busy =
-        bleState.status == WhoopBleStatus.scanning ||
-        bleState.status == WhoopBleStatus.connecting;
-    final hasReading = bleState.isConnected && bleState.bpm != null;
-    // Stop works while connecting too, so a band that isn't nearby can be
-    // left alone instead of retried.
-    final live = bleState.isPaired && (bleState.isConnected || busy);
-    final collapsed = _wearableCollapsed ?? false;
-    final statusLabel = switch (bleState.status) {
-      WhoopBleStatus.unpaired => 'Not paired',
-      WhoopBleStatus.scanning => 'Scanning',
-      WhoopBleStatus.connecting => 'Connecting',
-      WhoopBleStatus.connected when hasReading => 'Live',
-      WhoopBleStatus.connected => 'Connected',
-      WhoopBleStatus.disconnected => 'Paused',
-      WhoopBleStatus.unavailable => 'Unavailable',
-      WhoopBleStatus.error => 'Connection issue',
-    };
-    final statusColor = switch (bleState.status) {
-      WhoopBleStatus.connected when hasReading => red,
-      WhoopBleStatus.connected => context.vivordoColors.success,
-      WhoopBleStatus.scanning || WhoopBleStatus.connecting => purple,
-      WhoopBleStatus.unpaired ||
-      WhoopBleStatus.disconnected => context.vivordoColors.textSecondary,
-      WhoopBleStatus.unavailable ||
-      WhoopBleStatus.error => context.vivordoColors.warning,
-    };
-    final String? detailText = switch (bleState.status) {
-      WhoopBleStatus.unpaired =>
-        'Pair your wearable to see your heart rate here in real time.',
-      WhoopBleStatus.scanning => 'Looking for nearby heart-rate broadcasts…',
-      WhoopBleStatus.connecting => 'Establishing a live connection…',
-      WhoopBleStatus.connected when hasReading => null,
-      WhoopBleStatus.connected => 'Waiting for the first heart-rate reading…',
-      WhoopBleStatus.disconnected => 'Live monitoring is currently stopped.',
-      WhoopBleStatus.unavailable || WhoopBleStatus.error =>
-        bleState.message ?? 'Wearable Bluetooth is unavailable.',
-    };
-    return card(
-      padding: EdgeInsets.fromLTRB(20, 18, 20, collapsed ? 18 : 16),
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 200),
-        alignment: Alignment.topCenter,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  /// Pairing, starting, stopping and forgetting the wearable, behind the
+  /// button on the latest reading.
+  void _openConnection() => showAppleSheet<void>(
+    context,
+    builder: (sheet) => ValueListenableBuilder<WhoopBleState>(
+      valueListenable: WhoopBleHeartRateService.instance.state,
+      builder: (context, bleState, _) {
+        final busy =
+            bleState.status == WhoopBleStatus.scanning ||
+            bleState.status == WhoopBleStatus.connecting;
+        final hasReading = bleState.isConnected && bleState.bpm != null;
+        // Stop works while connecting too, so a band that isn't nearby can
+        // be left alone instead of retried.
+        final live = bleState.isPaired && (bleState.isConnected || busy);
+        return AppleFormSheet(
+          title: 'Live heart rate',
+          onDone: () => Navigator.pop(sheet),
           children: [
-            Semantics(
-              button: true,
-              expanded: !collapsed,
-              label: 'Live wearable heart rate',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleWearableCollapsed,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: purple.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        CupertinoIcons.bluetooth,
-                        color: purple,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Live wearable heart rate',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (hasReading) ...[
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: statusColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(
-                            statusLabel,
-                            style: TextStyle(
-                              color: statusColor,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    AnimatedRotation(
-                      turns: collapsed ? 0 : .5,
-                      duration: const Duration(milliseconds: 200),
-                      child: Icon(
-                        CupertinoIcons.chevron_down,
-                        color: context.vivordoColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            AppleFormGroup(
+              footer: switch (bleState.status) {
+                WhoopBleStatus.unpaired =>
+                  'Pair your wearable to see your heart rate here in real time.',
+                WhoopBleStatus.scanning =>
+                  'Looking for nearby heart-rate broadcasts…',
+                WhoopBleStatus.connecting => 'Establishing a live connection…',
+                WhoopBleStatus.connected when hasReading => null,
+                WhoopBleStatus.connected =>
+                  'Waiting for the first heart-rate reading…',
+                WhoopBleStatus.disconnected =>
+                  'Live monitoring is currently stopped.',
+                WhoopBleStatus.unavailable || WhoopBleStatus.error =>
+                  bleState.message ?? 'Wearable Bluetooth is unavailable.',
+              },
+              children: [
+                AppleFormRow(label: 'Status', value: _bleLabel(bleState)),
+                if (bleState.deviceName case final name?)
+                  AppleFormRow(label: 'Wearable', value: name),
+              ],
             ),
-            if (!collapsed) ...[
-              const SizedBox(height: 20),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: hasReading
-                    ? Row(
-                        key: ValueKey(bleState.bpm),
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 7),
-                            child: Icon(
-                              CupertinoIcons.heart_fill,
-                              color: red,
-                              size: 28,
-                            ),
-                          ),
-                          const SizedBox(width: 11),
-                          Text(
-                            '${bleState.bpm}',
-                            style: const TextStyle(
-                              color: red,
-                              fontSize: 58,
-                              height: .9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -2,
-                            ),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.only(left: 7, bottom: 5),
-                            child: Text(
-                              'bpm',
-                              style: TextStyle(
-                                color: red,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        key: ValueKey(bleState.status),
-                        children: [
-                          if (busy)
-                            const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CupertinoActivityIndicator(radius: 14),
-                            )
-                          else
-                            Icon(
-                              CupertinoIcons.waveform_path_ecg,
-                              color: statusColor,
-                              size: 36,
-                            ),
-                          const SizedBox(width: 12),
-                          Text(
-                            bleState.isConnected ? '-- bpm' : 'Live heart rate',
-                            style: TextStyle(
-                              color: context.vivordoColors.textPrimary,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-              if (detailText != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  detailText,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.vivordoColors.textSecondary,
-                    fontSize: 15,
-                  ),
+            AppleFormGroup(
+              children: [
+                AppleFormRow(
+                  label: live
+                      ? 'Stop live'
+                      : bleState.isPaired
+                      ? 'Start live'
+                      : 'Pair a wearable',
+                  chevron: !bleState.isPaired,
+                  onTap: !bleState.isPaired
+                      ? (busy ? null : _pairWearable)
+                      : live
+                      ? WhoopBleHeartRateService.instance.pause
+                      : WhoopBleHeartRateService.instance.resume,
                 ),
-              ],
-              if (bleState.deviceName != null) ...[
-                const SizedBox(height: 5),
-                Text(
-                  bleState.deviceName!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.vivordoColors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                if (bleState.isPaired)
+                  AppleFormRow(
+                    label: 'Forget this wearable',
+                    destructive: true,
+                    onTap: busy ? null : _forgetWearable,
                   ),
-                ),
               ],
-              const SizedBox(height: 16),
-              Divider(height: 1, color: context.vivordoColors.border),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: !bleState.isPaired
-                          ? (busy ? null : _pairWearable)
-                          : live
-                          ? WhoopBleHeartRateService.instance.pause
-                          : WhoopBleHeartRateService.instance.resume,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: live
-                            ? context.vivordoColors.cardMuted
-                            : purple,
-                        foregroundColor: live
-                            ? context.vivordoColors.textPrimary
-                            : Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: Icon(
-                        live
-                            ? CupertinoIcons.stop_fill
-                            : CupertinoIcons.play_fill,
-                        size: 19,
-                      ),
-                      label: Text(
-                        live
-                            ? 'Stop live'
-                            : bleState.isPaired
-                            ? 'Start live'
-                            : 'Pair wearable',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                  if (bleState.isPaired) ...[
-                    const SizedBox(width: 10),
-                    TextButton(
-                      onPressed: busy ? null : _forgetWearable,
-                      child: Text(
-                        'Forget',
-                        style: TextStyle(
-                          color: context.vivordoColors.textSecondary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+            ),
           ],
-        ),
-      ),
-    );
-  }
+        );
+      },
+    ),
+  );
+
+  String _bleLabel(WhoopBleState bleState) => switch (bleState.status) {
+    WhoopBleStatus.unpaired => 'Not paired',
+    WhoopBleStatus.scanning => 'Scanning',
+    WhoopBleStatus.connecting => 'Connecting',
+    WhoopBleStatus.connected when bleState.bpm != null => 'Live',
+    WhoopBleStatus.connected => 'Connected',
+    WhoopBleStatus.disconnected => 'Paused',
+    WhoopBleStatus.unavailable => 'Unavailable',
+    WhoopBleStatus.error => 'Connection issue',
+  };
 
   Widget section(String title) => Padding(
     padding: const EdgeInsets.only(top: 26, bottom: 10),
@@ -705,21 +474,137 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
     }),
   );
 
-  Widget summary(double? avg, int? low, int? high) => CarryTarget(
-    CarryPart.card,
-    child: card(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          stat('Low', low?.toString() ?? '--', unit: 'bpm'),
-          divider(),
-          stat('Average', avg?.round().toString() ?? '--', unit: 'bpm'),
-          divider(),
-          stat('High', high?.toString() ?? '--', unit: 'bpm'),
-        ],
+  /// The latest reading over the range's low, average and high. A connected
+  /// wearable ([ble], null without one) keeps the reading live, and its
+  /// button opens the connection sheet.
+  Widget summary(
+    double? avg,
+    int? low,
+    int? high, {
+    required _HeartReading? latest,
+    required WhoopBleState? ble,
+  }) {
+    final secondary = context.vivordoColors.textSecondary;
+    final live = ble != null && ble.isConnected && ble.bpm != null;
+    final bleColor = switch (ble?.status) {
+      WhoopBleStatus.connected when live => red,
+      WhoopBleStatus.connected => context.vivordoColors.success,
+      WhoopBleStatus.scanning || WhoopBleStatus.connecting => purple,
+      WhoopBleStatus.unavailable ||
+      WhoopBleStatus.error => context.vivordoColors.warning,
+      _ => secondary,
+    };
+    final today = DateUtils.isSameDay(latest?.timestamp, DateTime.now());
+    return CarryTarget(
+      CarryPart.card,
+      child: card(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CarryTarget(
+                  CarryPart.icon,
+                  child: Container(
+                    width: 62,
+                    height: 62,
+                    decoration: BoxDecoration(
+                      color: red.withValues(alpha: .1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      CupertinoIcons.heart_fill,
+                      color: red,
+                      size: 33,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        live ? 'Live heart rate' : 'Latest heart rate',
+                        style: TextStyle(
+                          color: live ? red : secondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      CarryTarget(
+                        CarryPart.number,
+                        child: Text.rich(
+                          TextSpan(
+                            text: live
+                                ? '${ble.bpm}'
+                                : latest?.bpm.round().toString() ?? '--',
+                            children: const [
+                              TextSpan(
+                                text: ' bpm',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(
+                            fontSize: 40,
+                            height: 1.15,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        live
+                            ? ble.deviceName ?? 'From your wearable'
+                            : latest == null
+                            ? 'No readings yet'
+                            : DateFormat(
+                                today ? 'h:mm a' : 'EEE, MMM d · h:mm a',
+                              ).format(latest.timestamp),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: secondary, fontSize: 16),
+                      ),
+                    ],
+                  ),
+                ),
+                if (ble != null)
+                  IconButton(
+                    tooltip: 'Live heart rate: ${_bleLabel(ble)}',
+                    onPressed: _openConnection,
+                    visualDensity: VisualDensity.compact,
+                    style: IconButton.styleFrom(
+                      backgroundColor: bleColor.withValues(alpha: .12),
+                    ),
+                    icon: Icon(
+                      CupertinoIcons.bluetooth,
+                      color: bleColor,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Divider(color: context.vivordoColors.border),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                stat('Low', low?.toString() ?? '--', unit: 'bpm'),
+                divider(),
+                stat('Average', avg?.round().toString() ?? '--', unit: 'bpm'),
+                divider(),
+                stat('High', high?.toString() ?? '--', unit: 'bpm'),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget stat(String label, String value, {String? unit}) => Expanded(
     child: Column(

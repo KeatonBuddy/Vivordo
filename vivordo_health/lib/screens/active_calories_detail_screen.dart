@@ -319,27 +319,27 @@ class _ActiveCaloriesDetailScreenState
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Flexible(
-                          child: CarryTarget(
-                            CarryPart.number,
-                            child: Text(
-                              NumberFormat.decimalPattern().format(total),
-                              style: const TextStyle(
-                                fontSize: 40,
-                                height: 1.15,
-                                fontWeight: FontWeight.w900,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text.rich(
+                        TextSpan(
+                          text: NumberFormat.decimalPattern().format(total),
+                          children: const [
+                            TextSpan(
+                              text: ' kcal',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.normal,
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 7, left: 5),
-                          child: Text('kcal', style: TextStyle(fontSize: 17)),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
                         ),
-                      ],
+                      ),
                     ),
                     Text(
                       '${NumberFormat.decimalPattern().format(average)} daily average',

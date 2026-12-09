@@ -366,8 +366,20 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
                     ),
                     CarryTarget(
                       CarryPart.number,
-                      child: Text(
-                        hoursMinutes(total / 60),
+                      child: Text.rich(
+                        // In minutes, as its tile and the lines below are.
+                        TextSpan(
+                          text: '$total',
+                          children: const [
+                            TextSpan(
+                              text: ' min',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.normal,
+                              ),
+                            ),
+                          ],
+                        ),
                         style: const TextStyle(
                           fontSize: 40,
                           height: 1.15,
