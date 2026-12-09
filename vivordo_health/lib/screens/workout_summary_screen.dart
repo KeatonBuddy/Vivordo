@@ -12,6 +12,7 @@ import 'package:flutter/cupertino.dart'
         CupertinoThemeData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:vivordo_health/src/services/personal_profile_service.dart';
 import 'package:vivordo_health/src/services/workout_service.dart';
@@ -1111,9 +1112,27 @@ class _HeartRateCard extends StatefulWidget {
 class _HeartRateCardState extends State<_HeartRateCard> {
   HeartRateHistoryReading? scrubbed;
 
-  void _scrub(double dx, double width) {
+  /// The exercise tapped on the graph; the title turns into its name.
+  WorkoutExerciseSpan? selected;
+
+  DateTime _timeAt(double dx, double width) {
     final share = (dx / (width - _HeartRatePainter.axisWidth)).clamp(0.0, 1.0);
-    final time = widget.start.add(widget.end.difference(widget.start) * share);
+    return widget.start.add(widget.end.difference(widget.start) * share);
+  }
+
+  /// Tapping an exercise's stretch picks it; tapping it again, or anywhere
+  /// outside an exercise, goes back to the whole workout.
+  void _tap(double dx, double width) {
+    final time = _timeAt(dx, width);
+    final span = widget.spans?.where((s) => s.contains(time)).firstOrNull;
+    final next = span == selected ? null : span;
+    if (next == selected) return;
+    HapticFeedback.selectionClick();
+    setState(() => selected = next);
+  }
+
+  void _scrub(double dx, double width) {
+    final time = _timeAt(dx, width);
     Duration away(HeartRateHistoryReading r) =>
         r.timestamp.difference(time).abs();
     final nearest = widget.heartRate.readings.reduce(
@@ -1133,6 +1152,19 @@ class _HeartRateCardState extends State<_HeartRateCard> {
         if (heartRate.zoneTime[zone]! > Duration.zero) zone,
     ];
     final hard = _hardMinutes(heartRate);
+    final picked = selected;
+    final pickedBpms = [
+      if (picked != null)
+        for (final r in heartRate.readings)
+          if (picked.contains(r.timestamp)) r.bpm,
+    ];
+    final title = picked == null
+        ? 'Heart rate'
+        : _trackName(widget.exercises, picked.index);
+    final stats = pickedBpms.isEmpty
+        ? '${heartRate.average} avg · ${heartRate.peak} max'
+        : '${(pickedBpms.reduce((a, b) => a + b) / pickedBpms.length).round()} avg'
+              ' · ${pickedBpms.reduce(math.max).round()} max';
     return _SurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1148,17 +1180,31 @@ class _HeartRateCardState extends State<_HeartRateCard> {
                         size: 19,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'Heart rate',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w900,
+                      // The title morphs into the tapped exercise's name.
+                      Expanded(
+                        child: _Morph(
+                          child: Text(
+                            title,
+                            key: ValueKey(title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: picked == null
+                                  ? colors.textSecondary
+                                  : colors.textPrimary,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        '${heartRate.average} avg · ${heartRate.peak} max',
-                        style: TextStyle(color: colors.textSecondary),
+                      const SizedBox(width: 8),
+                      _Morph(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          stats,
+                          key: ValueKey(stats),
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
                       ),
                     ],
                   )
@@ -1172,6 +1218,10 @@ class _HeartRateCardState extends State<_HeartRateCard> {
             child: LayoutBuilder(
               builder: (context, constraints) => GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                onTapUp: spans == null
+                    ? null
+                    : (details) =>
+                          _tap(details.localPosition.dx, constraints.maxWidth),
                 onHorizontalDragStart: (details) =>
                     _scrub(details.localPosition.dx, constraints.maxWidth),
                 onHorizontalDragUpdate: (details) =>
@@ -1193,6 +1243,7 @@ class _HeartRateCardState extends State<_HeartRateCard> {
                     gridColor: colors.border,
                     textColor: colors.textSecondary,
                     scrubbed: reading,
+                    selected: picked,
                   ),
                 ),
               ),
@@ -1469,6 +1520,7 @@ class _HeartRatePainter extends CustomPainter {
     required this.gridColor,
     required this.textColor,
     required this.scrubbed,
+    required this.selected,
   });
 
   /// Room on the right for the bpm labels.
@@ -1486,6 +1538,7 @@ class _HeartRatePainter extends CustomPainter {
   final Color gridColor;
   final Color textColor;
   final HeartRateHistoryReading? scrubbed;
+  final WorkoutExerciseSpan? selected;
 
   Color _colorOf(double bpm) => zoneColors[heartRate.zoneOf(bpm)] ?? belowColor;
 
@@ -1506,7 +1559,7 @@ class _HeartRatePainter extends CustomPainter {
     double y(double bpm) =>
         plotBottom - (bpm - low) / (high - low) * (plotBottom - plotTop);
     final active = scrubbed == null
-        ? null
+        ? selected
         : spans?.where((s) => s.contains(scrubbed!.timestamp)).firstOrNull;
 
     // Shade every other exercise's stretch so the line lines up with the
@@ -1597,7 +1650,17 @@ class _HeartRatePainter extends CustomPainter {
       alignRight: true,
     );
 
-    final marked = scrubbed ?? readings.reduce((a, b) => b.bpm > a.bpm ? b : a);
+    // The scrubbed reading, else the peak of the tapped exercise or workout.
+    final inSelected = [
+      if (selected != null)
+        for (final r in readings)
+          if (selected!.contains(r.timestamp)) r,
+    ];
+    final marked =
+        scrubbed ??
+        (inSelected.isEmpty ? readings : inSelected).reduce(
+          (a, b) => b.bpm > a.bpm ? b : a,
+        );
     if (scrubbed != null) {
       canvas.drawLine(
         Offset(x(marked.timestamp), plotTop),
@@ -1630,9 +1693,39 @@ class _HeartRatePainter extends CustomPainter {
   @override
   bool shouldRepaint(_HeartRatePainter old) =>
       old.scrubbed != scrubbed ||
+      old.selected != selected ||
       old.heartRate != heartRate ||
       old.spans != spans ||
       old.gridColor != gridColor;
+}
+
+/// Cross-fades [child] with a short rise when its key changes, so the graph's
+/// title morphs between "Heart rate" and an exercise's name.
+class _Morph extends StatelessWidget {
+  const _Morph({required this.child, this.alignment = Alignment.centerLeft});
+
+  final Widget child;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 240),
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    layoutBuilder: (current, previous) =>
+        Stack(alignment: alignment, children: [...previous, ?current]),
+    transitionBuilder: (child, animation) => FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, .35),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    ),
+    child: child,
+  );
 }
 
 class _PeakHeartRateChip extends StatelessWidget {
