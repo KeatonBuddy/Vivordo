@@ -176,13 +176,19 @@ Map<String, dynamic> projectScreenFields(
       'stress': ['anchor', 'current', 'avg'],
       // Bedtime, wake time and hours asleep for the energy forecast and
       // sleep patterns (measure: 'inBed' when it's time in bed).
-      'sleep': ['avg', 'bedtime', 'wakeTime', 'measure'],
+      // stages and source: the Sleep screen's D/W/M ranges read it too.
+      'sleep': ['avg', 'bedtime', 'wakeTime', 'measure', 'stages', 'source'],
+      // The Mood screen's ranges, and today's check-ins.
+      'mood': ['avg', 'entries'],
       // "How did you sleep?", for sleep patterns.
       'morning_check_in': ['sleep'],
-      // Whether anything supplies activity (hasActivityData).
-      'steps': ['sum'],
-      'active_calories': ['sum'],
+      // Whether anything supplies activity (hasActivityData), and the
+      // Steps, Active calories and Exercise screens' D/W/M ranges: totals,
+      // each hour for "usual for this time of day", and the distance.
+      'steps': ['sum', 'byHour'],
+      'active_calories': ['sum', 'byHour'],
       'exercise_time': ['sum'],
+      'distance': ['sum'],
     },
     MetricsProjection.dailyBrief => const {
       // measure: 'inBed' when the night is time in bed (no wearable).

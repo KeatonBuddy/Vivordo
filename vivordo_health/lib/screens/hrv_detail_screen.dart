@@ -11,6 +11,7 @@ import 'package:vivordo_health/widgets/apple_ui.dart';
 import 'package:vivordo_health/widgets/metric_day_breakdown.dart';
 
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 const _green = Color(0xFF34C759);
 const _purple = Color(0xFF5B42F3);
@@ -46,7 +47,11 @@ Map<String, double> hrvOfDay(AchievementMetricDay day) => hrvReadings({
 /// week or month (W, M), and the lifetime history (6M, Y). "Usual" is
 /// within 5% of your normal, as on Home's Capacity card.
 class HrvDetailScreen extends StatefulWidget {
-  const HrvDetailScreen({super.key});
+  const HrvDetailScreen({super.key, this.initialRange = 1});
+
+  /// The range it opens on: 0 is Day, 1 Week. A tile opens it on Day,
+  /// where the tile's own number is.
+  final int initialRange;
 
   @override
   State<HrvDetailScreen> createState() => _HrvDetailScreenState();
@@ -54,8 +59,7 @@ class HrvDetailScreen extends StatefulWidget {
 
 class _HrvDetailScreenState extends State<HrvDetailScreen> {
   late final _history = AchievementService.activityHistory();
-  // Opens on Week, like the other metric screens.
-  int _rangeIndex = 1;
+  late int _rangeIndex = widget.initialRange;
 
   /// The day picked in the chart or in "By day"; both show the same one.
   int? _day;
@@ -114,7 +118,10 @@ class _HrvDetailScreenState extends State<HrvDetailScreen> {
         }
         return _scroll([
           if (_rangeIndex == 0)
-            _todayCard(hrv.kind, hrv.days, normal)
+            CarryTarget(
+              CarryPart.card,
+              child: _todayCard(hrv.kind, hrv.days, normal),
+            )
           else ...[
             _rangeCard(hrv.days, band),
             const SizedBox(height: 26),
@@ -189,7 +196,10 @@ class _HrvDetailScreenState extends State<HrvDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _bubble(CupertinoIcons.waveform_path_ecg, _green),
+              CarryTarget(
+                CarryPart.icon,
+                child: _bubble(CupertinoIcons.waveform_path_ecg, _green),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -203,8 +213,11 @@ class _HrvDetailScreenState extends State<HrvDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    _bigNumber(
-                      latest == null ? '–' : '${latest.value.round()}',
+                    CarryTarget(
+                      CarryPart.number,
+                      child: _bigNumber(
+                        latest == null ? '–' : '${latest.value.round()}',
+                      ),
                     ),
                     Text(
                       latest == null || today

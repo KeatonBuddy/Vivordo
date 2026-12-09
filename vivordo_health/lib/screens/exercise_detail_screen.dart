@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart'
@@ -10,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/activity_goals_service.dart';
 import 'package:vivordo_health/src/services/workout_service.dart';
+import 'package:vivordo_health/src/services/metrics_repository.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/src/utils/detail_insights.dart';
 import 'package:vivordo_health/src/utils/smooth_chart_path.dart';
@@ -21,6 +21,7 @@ import '../widgets/apple_ui.dart';
 import '../widgets/muscle_sets_card.dart';
 import '../src/utils/chart_text.dart';
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 class ExerciseDetailScreen extends StatefulWidget {
   const ExerciseDetailScreen({super.key});
@@ -36,7 +37,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
     MetricHistoryView.preload();
   }
 
-  static const _purple = Color(0xFF5B28E6);
+  static const _orange = Color(0xFFFF9500);
   int _rangeIndex = 0;
   String? _selectedExercise;
 
@@ -56,26 +57,17 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
     _ => 'Monthly',
   };
 
-  // Made once: a new stream on each rebuild re-sent the whole range.
+  // Home's history, already in memory: no read of its own to wait for.
   late final _metrics = _metricsStream();
   late final _workouts = WorkoutService.watchAll();
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> _metricsStream() {
+  Stream<List<MetricDay>> _metricsStream() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return const Stream.empty();
-    final today = DateUtils.dateOnly(DateTime.now());
-    final oldest = today.subtract(const Duration(days: 59));
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('metrics_daily')
-        .where(
-          FieldPath.documentId,
-          isGreaterThanOrEqualTo: localDayKey(oldest),
-        )
-        .where(FieldPath.documentId, isLessThanOrEqualTo: localDayKey(today))
-        .orderBy(FieldPath.documentId)
-        .snapshots();
+    return MetricsRepository.instance.watchRecentDays(
+      uid: uid,
+      now: DateTime.now(),
+    );
   }
 
   @override
@@ -89,14 +81,14 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
         leading: IconButton(
           tooltip: 'Back',
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(CupertinoIcons.back, color: _purple),
+          icon: const Icon(CupertinoIcons.back),
         ),
         title: const Text(
           'Exercise',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<List<MetricDay>>(
         stream: _metrics,
         builder: (context, metricsSnapshot) {
           // 6M and Y read the lifetime history instead; the stream stays
@@ -108,8 +100,8 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
               header: _rangeSelector(),
             );
           }
-          if (!metricsSnapshot.hasData &&
-              metricsSnapshot.connectionState == ConnectionState.waiting) {
+          if (metricsSnapshot.connectionState == ConnectionState.waiting &&
+              !metricsSnapshot.hasData) {
             return const Center(child: CupertinoActivityIndicator());
           }
           return StreamBuilder<List<SavedWorkout>>(
@@ -133,14 +125,14 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
   }
 
   Widget _content(
-    QuerySnapshot<Map<String, dynamic>>? snapshot,
+    List<MetricDay>? snapshot,
     List<SavedWorkout> workouts,
     ActivityGoals goals,
   ) {
     final minutes = <String, int>{};
-    for (final doc in snapshot?.docs ?? const []) {
+    for (final doc in snapshot ?? const []) {
       minutes[doc.id] =
-          ((doc.data()['exercise_time'] as Map?)?['sum'] as num?)?.round() ?? 0;
+          ((doc.day['exercise_time'] as Map?)?['sum'] as num?)?.round() ?? 0;
     }
     final today = DateUtils.dateOnly(DateTime.now());
     // Week is the calendar week, Monday to Sunday, so the weekly goal is
@@ -162,7 +154,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
       rangeStart.month,
       rangeStart.day - _rangeDays,
     );
-    final previous = (snapshot?.docs ?? const [])
+    final previous = (snapshot ?? const [])
         .where((doc) {
           final date = DateTime.tryParse(doc.id);
           return date != null &&
@@ -171,8 +163,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
         })
         .map(
           (doc) =>
-              ((doc.data()['exercise_time'] as Map?)?['sum'] as num?)
-                  ?.round() ??
+              ((doc.day['exercise_time'] as Map?)?['sum'] as num?)?.round() ??
               0,
         )
         .toList();
@@ -222,14 +213,17 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
           const SizedBox(height: 18),
           // W and M use the same card as 6M and Y, so the bars morph.
           if (_rangeIndex == 0)
-            _summaryCard(
-              total,
-              average,
-              changeMinutes,
-              goal,
-              progress,
-              rangeWorkouts.length,
-              restDays,
+            CarryTarget(
+              CarryPart.card,
+              child: _summaryCard(
+                total,
+                average,
+                changeMinutes,
+                goal,
+                progress,
+                rangeWorkouts.length,
+                restDays,
+              ),
             )
           else
             MetricChartCard(
@@ -349,7 +343,14 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _iconBubble(Icons.fitness_center_rounded, _purple, size: 62),
+              CarryTarget(
+                CarryPart.icon,
+                child: _iconBubble(
+                  Icons.fitness_center_rounded,
+                  _orange,
+                  size: 62,
+                ),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -363,12 +364,15 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text(
-                      hoursMinutes(total / 60),
-                      style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text(
+                        hoursMinutes(total / 60),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     Text(
@@ -397,7 +401,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
   Widget _summaryStat(IconData icon, String value, String label) => Row(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
-      Icon(icon, color: _purple),
+      Icon(icon, color: _orange),
       const SizedBox(width: 8),
       Text(
         value,
@@ -440,7 +444,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
             child: LinearProgressIndicator(
               value: progress,
               minHeight: 9,
-              color: _purple,
+              color: _orange,
               backgroundColor: context.vivordoColors.cardMuted,
             ),
           ),
@@ -515,7 +519,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
                 CupertinoIcons.search,
                 color: names.isEmpty
                     ? context.vivordoColors.textSecondary
-                    : _purple,
+                    : _orange,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -832,7 +836,7 @@ class _ExercisePickerSheetState extends State<_ExercisePickerSheet> {
                         trailing: selected
                             ? const Icon(
                                 CupertinoIcons.checkmark_circle_fill,
-                                color: _ExerciseDetailScreenState._purple,
+                                color: _ExerciseDetailScreenState._orange,
                               )
                             : null,
                         onTap: () => Navigator.pop(context, exercise),
@@ -894,7 +898,7 @@ class _WeightChartPainter extends CustomPainter {
       offsets.add(Offset(x, y));
     }
     final line = Paint()
-      ..color = _ExerciseDetailScreenState._purple
+      ..color = _ExerciseDetailScreenState._orange
       ..strokeWidth = 3
       ..style = PaintingStyle.stroke;
     canvas.drawPath(smoothChartPath(offsets), line);
@@ -902,7 +906,7 @@ class _WeightChartPainter extends CustomPainter {
       canvas.drawCircle(
         offsets[i],
         5,
-        Paint()..color = _ExerciseDetailScreenState._purple,
+        Paint()..color = _ExerciseDetailScreenState._orange,
       );
       _center(
         canvas,

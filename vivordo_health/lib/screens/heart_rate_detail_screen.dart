@@ -24,6 +24,7 @@ import 'package:vivordo_health/widgets/metric_day_breakdown.dart';
 import 'package:vivordo_health/widgets/whoop_source_badge.dart';
 import '../src/utils/chart_text.dart';
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 class HeartRateDetailScreen extends StatefulWidget {
   const HeartRateDetailScreen({super.key});
@@ -704,16 +705,19 @@ class _HeartRateDetailScreenState extends State<HeartRateDetailScreen> {
     }),
   );
 
-  Widget summary(double? avg, int? low, int? high) => card(
-    padding: const EdgeInsets.all(20),
-    child: Row(
-      children: [
-        stat('Low', low?.toString() ?? '--', unit: 'bpm'),
-        divider(),
-        stat('Average', avg?.round().toString() ?? '--', unit: 'bpm'),
-        divider(),
-        stat('High', high?.toString() ?? '--', unit: 'bpm'),
-      ],
+  Widget summary(double? avg, int? low, int? high) => CarryTarget(
+    CarryPart.card,
+    child: card(
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        children: [
+          stat('Low', low?.toString() ?? '--', unit: 'bpm'),
+          divider(),
+          stat('Average', avg?.round().toString() ?? '--', unit: 'bpm'),
+          divider(),
+          stat('High', high?.toString() ?? '--', unit: 'bpm'),
+        ],
+      ),
     ),
   );
 

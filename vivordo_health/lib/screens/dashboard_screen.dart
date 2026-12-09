@@ -37,6 +37,7 @@ import '../widgets/daily_tags.dart' show tagLastNightSick;
 import '../src/utils/metrics_insights.dart';
 import '../src/utils/physical_health_view.dart';
 import '../widgets/building_ring_centre.dart';
+import '../widgets/card_carry.dart';
 import 'package:vivordo_health/widgets/apple_ui.dart';
 import 'package:vivordo_health/widgets/whoop_source_badge.dart';
 import '../src/utils/chart_text.dart';
@@ -183,6 +184,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     _automaticRefreshTimer?.cancel();
     _dayRolloverTimer?.cancel();
+    _carried.dispose();
     super.dispose();
   }
 
@@ -622,15 +624,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Opens a metric's screen. On an unfolded Duo it takes the other pane,
   /// replacing the metric that was there, so the tiles stay in view.
-  void _openDetail(Widget screen) {
+  ///
+  /// On a phone the card named [carry] grows into the screen, taking its
+  /// [icon] and [number] along ([pushCardCarry]).
+  void _openDetail(
+    Widget screen, {
+    String? carry,
+    Widget? icon,
+    Widget Function(double t)? iconAt,
+    Widget? iconInner,
+    String? number,
+    TextStyle? numberStyle,
+  }) {
     if (DuoPose.of(context).twoPane) {
       _detail.value = screen;
-    } else {
+    } else if (carry == null) {
       Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => screen));
+    } else {
+      _carried.value = carry;
+      pushCardCarry(
+        context,
+        from: _carryKeys(carry),
+        page: screen,
+        icon: icon,
+        iconAt: iconAt,
+        iconInner: iconInner,
+        number: number,
+        numberStyle: numberStyle,
+        like: carry == 'physical' ? null : 'tile',
+        // Under a metric screen's title, updated line and range switch.
+        guess: carry == 'physical'
+            ? null
+            : Rect.fromLTWH(
+                20,
+                MediaQuery.paddingOf(context).top + kToolbarHeight + 96,
+                MediaQuery.sizeOf(context).width - 40,
+                180,
+              ),
+      ).whenComplete(() {
+        if (mounted) _carried.value = null;
+      });
     }
   }
+
+  /// Each card's travelling parts, and the card that is out on its screen:
+  /// it stays hidden here until it has come back.
+  final _carryParts = <String, CarryKeys>{};
+  final _carried = ValueNotifier<String?>(null);
+  CarryKeys _carryKeys(String id) => _carryParts.putIfAbsent(id, CarryKeys.new);
+
+  /// [card] with its place kept but nothing drawn while it's out.
+  Widget _carrySource(String id, Widget card) => ValueListenableBuilder(
+    valueListenable: _carried,
+    child: KeyedSubtree(key: _carryKeys(id).card, child: card),
+    builder: (context, out, child) =>
+        Opacity(opacity: out == id ? 0 : 1, child: child),
+  );
 
   /// The tiles alone on a phone; on an unfolded Duo they keep the right
   /// pane, where the closed phone had them, beside the metric they open.
@@ -802,128 +853,146 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final color = physicalHealthColor(context, score);
     final explanation =
         view?.heroLine ?? 'Sync your health data to see your Physical Health.';
-
-    return Material(
-      color: context.vivordoColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: context.vivordoColors.border),
+    const numberStyle = TextStyle(
+      fontSize: 40,
+      height: 1,
+      fontWeight: FontWeight.w900,
+    );
+    // The stroke the ring is drawn with here, and on the screen it opens.
+    Widget ringAt(double t) => CircularProgressIndicator(
+      value: score != null
+          ? score / 100
+          : view?.building == null
+          ? 0
+          : buildingProgress(view!.building!) / 100,
+      strokeWidth: 8 + 2 * t,
+      strokeCap: StrokeCap.round,
+      color: color,
+      backgroundColor: context.vivordoColors.cardMuted,
+    );
+    final Widget ringCentre = switch (view?.building) {
+      final building? => BuildingRingCentre(building, width: 52),
+      null => Container(
+        width: 45,
+        height: 45,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color.withValues(alpha: .1),
+        ),
+        child: Icon(Icons.directions_run_rounded, color: color),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _openDetail(const PhysicalHealthScreen()),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Physical health',
-                      style: TextStyle(
-                        color: context.vivordoColors.textSecondary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        // While building, the ring shows how far along.
-                        if (view?.building == null)
-                          Text(
-                            score == null ? '--' : score.round().toString(),
-                            style: const TextStyle(
-                              fontSize: 40,
-                              height: 1,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: .1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            status,
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (view != null && view.score != null) ...[
-                      const SizedBox(height: 6),
+    };
+    final keys = _carryKeys('physical');
+
+    return _carrySource(
+      'physical',
+      Material(
+        color: context.vivordoColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: context.vivordoColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openDetail(
+            const PhysicalHealthScreen(),
+            carry: 'physical',
+            iconAt: ringAt,
+            iconInner: ringCentre,
+            number: view?.building == null && score != null
+                ? score.round().toString()
+                : null,
+            numberStyle: numberStyle,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        view.note,
+                        'Physical health',
                         style: TextStyle(
-                          color: view.note.startsWith('↓')
-                              ? const Color(0xFFE91F3D)
-                              : view.note.startsWith('↑')
-                              ? greenColor
-                              : context.vivordoColors.textSecondary,
-                          fontSize: 15,
+                          color: context.vivordoColors.textSecondary,
+                          fontSize: 13,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 6),
-                    Text(
-                      explanation,
-                      style: TextStyle(
-                        color: context.vivordoColors.textSecondary,
-                        fontSize: 13,
-                        height: 1.3,
+                      const SizedBox(height: 6),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          // While building, the ring shows how far along.
+                          if (view?.building == null)
+                            Text(
+                              score == null ? '--' : score.round().toString(),
+                              key: keys.number,
+                              style: numberStyle,
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: .1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              status,
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 76,
-                height: 76,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CircularProgressIndicator(
-                      value: score != null
-                          ? score / 100
-                          : view?.building == null
-                          ? 0
-                          : buildingProgress(view!.building!) / 100,
-                      strokeWidth: 8,
-                      strokeCap: StrokeCap.round,
-                      color: color,
-                      backgroundColor: context.vivordoColors.cardMuted,
-                    ),
-                    if (view?.building case final building?)
-                      BuildingRingCentre(building, width: 52)
-                    else
-                      Container(
-                        width: 45,
-                        height: 45,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color.withValues(alpha: .1),
+                      if (view != null && view.score != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          view.note,
+                          style: TextStyle(
+                            color: view.note.startsWith('↓')
+                                ? const Color(0xFFE91F3D)
+                                : view.note.startsWith('↑')
+                                ? greenColor
+                                : context.vivordoColors.textSecondary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                        child: Icon(Icons.directions_run_rounded, color: color),
+                      ],
+                      const SizedBox(height: 6),
+                      Text(
+                        explanation,
+                        style: TextStyle(
+                          color: context.vivordoColors.textSecondary,
+                          fontSize: 13,
+                          height: 1.3,
+                        ),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 76,
+                  height: 76,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      KeyedSubtree(key: keys.icon, child: ringAt(0)),
+                      ringCentre,
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1038,15 +1107,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       detail: detail,
       icon: _metricIcon(metric),
       color: _metricColor(metric),
-      onTap: switch (metric) {
-        'steps' => () => _openDetail(const StepsDetailScreen()),
-        'heart_rate_scan' => () => _openDetail(const HeartRateDetailScreen()),
-        'active_calories' => () => _openDetail(
-          const ActiveCaloriesDetailScreen(),
-        ),
-        'exercise_time' => () => _openDetail(const ExerciseDetailScreen()),
-        'mood' => () => _openDetail(const MoodDetailScreen()),
-        'sleep' => () => _openDetail(const SleepDetailScreen()),
+      metric: metric,
+      // From a tile they open on the day, where the tile's number is.
+      screen: switch (metric) {
+        'steps' => const StepsDetailScreen(initialRange: 0),
+        'heart_rate_scan' => const HeartRateDetailScreen(),
+        'active_calories' => const ActiveCaloriesDetailScreen(initialRange: 0),
+        'exercise_time' => const ExerciseDetailScreen(),
+        'mood' => const MoodDetailScreen(),
+        'sleep' => const SleepDetailScreen(),
         _ => null,
       },
     );
@@ -1104,9 +1173,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       detail: detail,
       icon: _metricIcon(metric),
       color: _metricColor(metric),
-      onTap: () => _openDetail(
-        metric == 'hrv' ? const HrvDetailScreen() : const Vo2MaxDetailScreen(),
-      ),
+      metric: metric,
+      screen: metric == 'hrv'
+          ? const HrvDetailScreen(initialRange: 0)
+          : const Vo2MaxDetailScreen(),
     );
   }
 
@@ -1140,76 +1210,92 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String detail,
     required IconData icon,
     required Color color,
-    VoidCallback? onTap,
+    required String metric,
+    Widget? screen,
   }) {
+    final keys = _carryKeys(metric);
+    final numberStyle = TextStyle(
+      color: color,
+      fontSize: 22,
+      fontWeight: FontWeight.w900,
+    );
+    final bubble = Container(
+      width: 43,
+      height: 43,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .1),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, color: color, size: 23),
+    );
     // Two columns: past this size the labels break mid-word.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
-      child: Material(
-        color: context.vivordoColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.vivordoColors.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          // As tall as its text; the row makes both tiles match.
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 43,
-                  height: 43,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: .1),
-                    shape: BoxShape.circle,
+      child: _carrySource(
+        metric,
+        Material(
+          color: context.vivordoColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: context.vivordoColors.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: screen == null
+                ? null
+                : () => _openDetail(
+                    screen,
+                    carry: metric,
+                    icon: bubble,
+                    number: value,
+                    numberStyle: numberStyle,
                   ),
-                  child: Icon(icon, color: color, size: 23),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        // 13, so "Active calories" stays on one line.
-                        style: const TextStyle(fontSize: 13, height: 1.2),
-                      ),
-                      const SizedBox(height: 2),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          value,
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
+            // As tall as its text; the row makes both tiles match.
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  KeyedSubtree(key: keys.icon, child: bubble),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          // 13, so "Active calories" stays on one line.
+                          style: const TextStyle(fontSize: 13, height: 1.2),
+                        ),
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            value,
+                            key: keys.number,
+                            maxLines: 1,
+                            style: numberStyle,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        detail,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.vivordoColors.textSecondary,
-                          fontSize: 12,
-                          height: 1.2,
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.vivordoColors.textSecondary,
+                            fontSize: 12,
+                            height: 1.2,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1458,7 +1544,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'respiratory_rate':
         return const Color(0xFF0EA5E9);
       case 'sleep':
-        return const Color(0xFF8B5CF6);
+        return const Color(0xFF5B42F3);
       case 'weight':
         return const Color(0xFFA78BFA);
       case 'body_fat':

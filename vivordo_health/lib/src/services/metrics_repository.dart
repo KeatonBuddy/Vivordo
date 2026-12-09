@@ -27,6 +27,9 @@ class MetricWindow {
   final Object? error;
 }
 
+/// A day of a window: its day key and that day's kept fields.
+typedef MetricDay = ({String id, Map<String, dynamic> day});
+
 /// One window made of a short [recent] range and the [older] days before it.
 ///
 /// A listener re-sends its whole range whenever any day in it changes, and
@@ -252,6 +255,25 @@ class MetricsRepository {
         endDay: homeMetricsWindowStartKey(now, days: kHomeRecentWindowDays + 1),
         projection: MetricsProjection.homeHistory,
       ),
+    );
+  }
+
+  /// The last [days] days of Home's history, oldest first. The Steps, Active
+  /// calories, Exercise, Mood and Sleep screens read their D/W/M ranges from
+  /// it: Home
+  /// already has it in memory, and a query of their own froze the screen
+  /// for a moment as it opened.
+  Stream<List<MetricDay>> watchRecentDays({
+    required String uid,
+    required DateTime now,
+    int days = 60,
+  }) {
+    final from = homeMetricsWindowStartKey(now, days: days);
+    return watchHomeHistory(uid: uid, now: now).map(
+      (window) => [
+        for (final id in window.days.keys.toList()..sort())
+          if (id.compareTo(from) >= 0) (id: id, day: window.days[id]!),
+      ],
     );
   }
 

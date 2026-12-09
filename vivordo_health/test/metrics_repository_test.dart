@@ -571,4 +571,34 @@ void main() {
     expect(checkIn(), {'feel': 3, 'sleep': 2, 'dismissed': null});
     await sub.cancel();
   });
+
+  test('the detail screens get the last 60 days of Home\'s history, oldest '
+      'first, with each hour and the distance', () async {
+    final now = DateTime(2026, 9, 24, 15);
+    await db.doc('users/a/metrics_daily/$day').set({
+      'steps': {'sum': 100, 'byHour': List.filled(24, 1)},
+      'distance': {'sum': 2.5},
+      'heart_rate': {
+        'entries': [1, 2],
+      },
+    });
+    // 59 days back is the oldest kept; the day before it is Home's only.
+    await db.doc('users/a/metrics_daily/2026-07-27').set({
+      'active_calories': {'sum': 300},
+    });
+    await db.doc('users/a/metrics_daily/2026-07-26').set({
+      'steps': {'sum': 9},
+    });
+    final values = <List<MetricDay>>[];
+    final sub = repository
+        .watchRecentDays(uid: 'a', now: now)
+        .listen(values.add);
+    await settle();
+    expect([for (final d in values.last) d.id], ['2026-07-27', day]);
+    final today = values.last.last.day;
+    expect((today['steps'] as Map)['byHour'], hasLength(24));
+    expect((today['distance'] as Map)['sum'], 2.5);
+    expect(today.containsKey('heart_rate'), false);
+    await sub.cancel();
+  });
 }

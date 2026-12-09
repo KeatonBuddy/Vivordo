@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/fitbit_service.dart';
 import 'package:vivordo_health/src/services/health_service.dart';
 import 'package:vivordo_health/src/services/whoop_service.dart';
+import 'package:vivordo_health/src/services/metrics_repository.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/src/utils/detail_insights.dart';
 import 'package:vivordo_health/src/utils/heart_rate_history.dart';
@@ -27,6 +28,7 @@ import 'package:vivordo_health/widgets/sleep_patterns_section.dart';
 import 'sleep_preferences_screen.dart';
 import '../src/utils/chart_text.dart';
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 bool hasRecordedSleep(Map<String, dynamic>? dailyMetrics) {
   final sleep = dailyMetrics?['sleep'];
@@ -100,6 +102,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
 
   // Made once: a new stream on each rebuild re-sent all 60 days.
   late final _sleep = _sleepStream();
+  late final _heart = _heartStream();
   late final _user = _userStream();
 
   @override
@@ -274,21 +277,32 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
         : FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
   }
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> _sleepStream() {
+  Stream<List<MetricDay>> _sleepStream() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const Stream.empty();
+    return MetricsRepository.instance.watchRecentDays(
+      uid: uid,
+      now: DateTime.now(),
+    );
+  }
+
+  /// Last night's two day documents in full, for the heart rate during
+  /// sleep: the readings are too heavy to keep with the shared history.
+  Stream<QuerySnapshot<Map<String, dynamic>>> _heartStream() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return const Stream.empty();
     final today = DateUtils.dateOnly(DateTime.now());
-    final oldest = today.subtract(const Duration(days: 59));
     return FirebaseFirestore.instance
         .collection('users')
         .doc(uid)
         .collection('metrics_daily')
         .where(
           FieldPath.documentId,
-          isGreaterThanOrEqualTo: localDayKey(oldest),
+          isGreaterThanOrEqualTo: localDayKey(
+            DateTime(today.year, today.month, today.day - 1),
+          ),
         )
         .where(FieldPath.documentId, isLessThanOrEqualTo: localDayKey(today))
-        .orderBy(FieldPath.documentId)
         .snapshots();
   }
 
@@ -320,7 +334,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
           ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<List<MetricDay>>(
         stream: _sleep,
         builder: (context, snapshot) {
           // 6M and Y read the lifetime history instead; the stream stays
@@ -337,16 +351,22 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
               snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CupertinoActivityIndicator());
           }
-          return _content(snapshot.data);
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _heart,
+            builder: (context, heart) => _content(snapshot.data, heart.data),
+          );
         },
       ),
     );
   }
 
-  Widget _content(QuerySnapshot<Map<String, dynamic>>? snapshot) {
+  Widget _content(
+    List<MetricDay>? snapshot,
+    QuerySnapshot<Map<String, dynamic>>? heart,
+  ) {
     final byDay = <String, _SleepValue>{};
-    for (final doc in snapshot?.docs ?? const []) {
-      final raw = doc.data()['sleep'] as Map?;
+    for (final doc in snapshot ?? const []) {
+      final raw = doc.day['sleep'] as Map?;
       if (raw == null) continue;
       final hours = (raw['avg'] as num?)?.toDouble();
       if (hours == null || hours <= 0) continue;
@@ -365,7 +385,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
       return _SleepDay(date, byDay[localDayKey(date)]);
     });
     final previousCutoff = today.subtract(Duration(days: _rangeDays));
-    final previous = (snapshot?.docs ?? const [])
+    final previous = (snapshot ?? const [])
         .where((doc) {
           final date = DateTime.tryParse(doc.id);
           return date != null &&
@@ -374,9 +394,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                 previousCutoff.subtract(Duration(days: _rangeDays)),
               );
         })
-        .map(
-          (doc) => ((doc.data()['sleep'] as Map?)?['avg'] as num?)?.toDouble(),
-        )
+        .map((doc) => ((doc.day['sleep'] as Map?)?['avg'] as num?)?.toDouble())
         .whereType<double>()
         .where((hours) => hours > 0)
         .toList();
@@ -421,15 +439,15 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
       need: need,
       tags: _tags,
       ratings: {
-        for (final doc in snapshot?.docs ?? const [])
-          if ((doc.data()['morning_check_in'] as Map?)?['sleep']
+        for (final doc in snapshot ?? const [])
+          if ((doc.day['morning_check_in'] as Map?)?['sleep']
               case final num rating)
             ?DateTime.tryParse(doc.id): rating.toDouble(),
       },
       firstEvents: _firstEvents,
     );
     final sleepingHeartRate = _rangeIndex == 0 && latest != null
-        ? _heartRateDuringSleep(snapshot, latest)
+        ? _heartRateDuringSleep(heart, latest)
         : const <HeartRateHistoryReading>[];
 
     final insight = ScreenInsight(
@@ -482,14 +500,27 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
             const SizedBox(height: 18),
             // W and M use the same card as 6M and Y, so the bars morph.
             if (_rangeIndex == 0) ...[
-              _summaryCard(average, total, changeMinutes, latest, needBar),
+              CarryTarget(
+                CarryPart.card,
+                child: _summaryCard(
+                  average,
+                  total,
+                  changeMinutes,
+                  latest,
+                  needBar,
+                ),
+              ),
               const SizedBox(height: 24),
               const Text(
                 'Heart rate during sleep',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 10),
-              _sleepHeartRateChart(sleepingHeartRate, latest),
+              _sleepHeartRateChart(
+                sleepingHeartRate,
+                latest,
+                loading: heart == null,
+              ),
             ] else
               MetricChartCard(
                 label: 'Average night',
@@ -642,7 +673,10 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _iconBubble(CupertinoIcons.moon_fill, _purple, size: 62),
+              CarryTarget(
+                CarryPart.icon,
+                child: _iconBubble(CupertinoIcons.moon_fill, _purple, size: 62),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -660,12 +694,15 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text(
-                      _duration(average),
-                      style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text(
+                        _duration(average),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     Text(
@@ -823,7 +860,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
   }
 
   List<HeartRateHistoryReading> _heartRateDuringSleep(
-    QuerySnapshot<Map<String, dynamic>>? snapshot,
+    QuerySnapshot<Map<String, dynamic>>? heart,
     _SleepValue sleep,
   ) {
     final bedtime = sleep.bedtime;
@@ -835,7 +872,7 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
     final readings = <HeartRateHistoryReading>[];
     final firstDay = DateUtils.dateOnly(bedtime);
     final lastDay = DateUtils.dateOnly(wakeTime);
-    for (final doc in snapshot?.docs ?? const []) {
+    for (final doc in heart?.docs ?? const []) {
       final fallbackDate = DateTime.tryParse(doc.id);
       if (fallbackDate == null) continue;
       final documentDay = DateUtils.dateOnly(fallbackDate);
@@ -862,14 +899,21 @@ class _SleepDetailScreenState extends State<SleepDetailScreen> {
 
   Widget _sleepHeartRateChart(
     List<HeartRateHistoryReading> readings,
-    _SleepValue? sleep,
-  ) {
+    _SleepValue? sleep, {
+    bool loading = false,
+  }) {
     final bedtime = sleep?.bedtime;
     final wakeTime = sleep?.wakeTime;
     if (bedtime == null || wakeTime == null || !wakeTime.isAfter(bedtime)) {
       return _sleepHeartRateEmptyState(
         'Sleep times not synced',
         'Bedtime and wake time are needed to identify heart-rate readings captured during sleep.',
+      );
+    }
+    if (loading) {
+      return _card(
+        padding: const EdgeInsets.all(22),
+        child: const Center(child: CupertinoActivityIndicator()),
       );
     }
     if (readings.isEmpty) {

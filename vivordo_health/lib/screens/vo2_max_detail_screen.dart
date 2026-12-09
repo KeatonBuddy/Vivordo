@@ -10,6 +10,7 @@ import 'package:vivordo_health/widgets/apple_ui.dart';
 
 import 'metric_history_screen.dart';
 import 'physical_health_screen.dart' show scoresDailyStream;
+import '../widgets/card_carry.dart';
 
 const _cyan = Color(0xFF06B6D4);
 const _purple = Color(0xFF5B42F3);
@@ -88,7 +89,10 @@ class _Vo2MaxDetailScreenState extends State<Vo2MaxDetailScreen> {
                     date: v.toDouble(),
               };
               final details = _latestDetails(scores.data);
-              final hero = _hero(readings, details);
+              final hero = CarryTarget(
+                CarryPart.card,
+                child: _hero(readings, details),
+              );
               if (_rangeIndex > 2) {
                 return MetricHistoryView(
                   metric: HistoryMetric.vo2Max,
@@ -189,7 +193,10 @@ class _Vo2MaxDetailScreenState extends State<Vo2MaxDetailScreen> {
         padding: const EdgeInsets.all(20),
         child: Row(
           children: [
-            _bubble(CupertinoIcons.speedometer, _cyan),
+            CarryTarget(
+              CarryPart.icon,
+              child: _bubble(CupertinoIcons.speedometer, _cyan),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -226,7 +233,10 @@ class _Vo2MaxDetailScreenState extends State<Vo2MaxDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _bubble(CupertinoIcons.speedometer, _cyan),
+              CarryTarget(
+                CarryPart.icon,
+                child: _bubble(CupertinoIcons.speedometer, _cyan),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -240,26 +250,29 @@ class _Vo2MaxDetailScreenState extends State<Vo2MaxDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text.rich(
-                      TextSpan(
-                        text: latest == null
-                            ? '≈ ${value.round()}'
-                            : value.toStringAsFixed(1),
-                        children: [
-                          TextSpan(
-                            text: ' ml/kg/min',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: secondary,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text.rich(
+                        TextSpan(
+                          text: latest == null
+                              ? '≈ ${value.round()}'
+                              : value.toStringAsFixed(1),
+                          children: [
+                            TextSpan(
+                              text: ' ml/kg/min',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: secondary,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
+                          ],
+                        ),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     Text(

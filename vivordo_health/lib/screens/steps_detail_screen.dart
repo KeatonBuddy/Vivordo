@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
@@ -6,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:vivordo_health/widgets/apple_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:vivordo_health/src/services/activity_goals_service.dart';
+import 'package:vivordo_health/src/services/metrics_repository.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/src/utils/detail_insights.dart';
 import 'package:provider/provider.dart';
@@ -14,9 +14,14 @@ import 'package:vivordo_health/widgets/metric_day_breakdown.dart';
 import 'package:vivordo_health/widgets/whoop_steps_prompt.dart';
 
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 class StepsDetailScreen extends StatefulWidget {
-  const StepsDetailScreen({super.key});
+  const StepsDetailScreen({super.key, this.initialRange = 1});
+
+  /// The range it opens on: 0 is Day, 1 Week. A tile opens it on Day,
+  /// where the tile's own number is.
+  final int initialRange;
 
   @override
   State<StepsDetailScreen> createState() => _StepsDetailScreenState();
@@ -31,8 +36,7 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
 
   static const _blue = Color(0xFF2878E8);
   static const _purple = Color(0xFF5B42F3);
-  // Opens on Week; Day is a tap away.
-  int _rangeIndex = 1;
+  late int _rangeIndex = widget.initialRange;
 
   int get _rangeDays => switch (_rangeIndex) {
     0 => 1,
@@ -45,35 +49,26 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
     _ => 'Monthly',
   };
 
-  // Made once: a new stream on each rebuild re-sent the whole range.
+  // Home's history, already in memory: no read of its own to wait for.
   late final _steps = _stepsStream();
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> _stepsStream() {
+  Stream<List<MetricDay>> _stepsStream() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return const Stream.empty();
-    final now = DateTime.now();
-    final oldest = now.subtract(const Duration(days: 59));
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('metrics_daily')
-        .where(
-          FieldPath.documentId,
-          isGreaterThanOrEqualTo: localDayKey(oldest),
-        )
-        .where(FieldPath.documentId, isLessThanOrEqualTo: localDayKey(now))
-        .orderBy(FieldPath.documentId)
-        .snapshots();
+    return MetricsRepository.instance.watchRecentDays(
+      uid: uid,
+      now: DateTime.now(),
+    );
   }
 
-  List<_StepDay> _rangeData(QuerySnapshot<Map<String, dynamic>>? snapshot) {
+  List<_StepDay> _rangeData(List<MetricDay>? snapshot) {
     final stepsByDay = <String, int>{};
     final distanceByDay = <String, double>{};
-    for (final doc in snapshot?.docs ?? const []) {
+    for (final doc in snapshot ?? const []) {
       stepsByDay[doc.id] =
-          ((doc.data()['steps'] as Map?)?['sum'] as num?)?.round() ?? 0;
+          ((doc.day['steps'] as Map?)?['sum'] as num?)?.round() ?? 0;
       distanceByDay[doc.id] =
-          ((doc.data()['distance'] as Map?)?['sum'] as num?)?.toDouble() ?? 0;
+          ((doc.day['distance'] as Map?)?['sum'] as num?)?.toDouble() ?? 0;
     }
     final today = DateUtils.dateOnly(DateTime.now());
     return List.generate(_rangeDays, (index) {
@@ -83,32 +78,32 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
     });
   }
 
-  List<int> _usualValues(QuerySnapshot<Map<String, dynamic>>? snapshot) {
+  List<int> _usualValues(List<MetricDay>? snapshot) {
     final cutoff = DateUtils.dateOnly(
       DateTime.now(),
     ).subtract(Duration(days: _rangeDays));
-    return (snapshot?.docs ?? const [])
+    return (snapshot ?? const [])
         .where((doc) {
           final date = DateTime.tryParse(doc.id);
           return date != null && date.isBefore(cutoff);
         })
-        .map((doc) => ((doc.data()['steps'] as Map?)?['sum'] as num?)?.round())
+        .map((doc) => ((doc.day['steps'] as Map?)?['sum'] as num?)?.round())
         .whereType<int>()
         .toList();
   }
 
   /// Each day's steps by date, for the insight. Days without data are left
   /// out, never counted as 0.
-  DayValues _dayValues(QuerySnapshot<Map<String, dynamic>>? snapshot) => {
-    for (final doc in snapshot?.docs ?? const [])
-      if (((doc.data()['steps'] as Map?)?['sum'] as num?) case final v?)
+  DayValues _dayValues(List<MetricDay>? snapshot) => {
+    for (final doc in snapshot ?? const [])
+      if (((doc.day['steps'] as Map?)?['sum'] as num?) case final v?)
         ?DateTime.tryParse(doc.id): v.toDouble(),
   };
 
   /// Each day's steps per hour, for "usual for this time of day".
-  DayHours _dayHours(QuerySnapshot<Map<String, dynamic>>? snapshot) => {
-    for (final doc in snapshot?.docs ?? const [])
-      if ((doc.data()['steps'] as Map?)?['byHour'] case final List hours
+  DayHours _dayHours(List<MetricDay>? snapshot) => {
+    for (final doc in snapshot ?? const [])
+      if ((doc.day['steps'] as Map?)?['byHour'] case final List hours
           when hours.length == 24)
         ?DateTime.tryParse(doc.id): [
           for (final h in hours) h is num ? h.toDouble() : 0.0,
@@ -134,7 +129,7 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<List<MetricDay>>(
         stream: _steps,
         builder: (context, snapshot) {
           // 6M and Y read the lifetime history instead; the stream stays
@@ -220,7 +215,10 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
           const SizedBox(height: 18),
           // W and M use the same card as 6M and Y, so the bars morph.
           if (_rangeIndex == 0)
-            _summaryCard(total, average, change, goal, progress)
+            CarryTarget(
+              CarryPart.card,
+              child: _summaryCard(total, average, change, goal, progress),
+            )
           else
             MetricChartCard(
               label: 'Daily average',
@@ -265,6 +263,7 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
               ],
             ),
           ],
+
           const SizedBox(height: 26),
           const Text(
             'Insight',
@@ -310,7 +309,10 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _iconBubble(Icons.directions_walk_rounded, _blue),
+              CarryTarget(
+                CarryPart.icon,
+                child: _iconBubble(Icons.directions_walk_rounded, _blue),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -324,12 +326,15 @@ class _StepsDetailScreenState extends State<StepsDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text(
-                      NumberFormat.decimalPattern().format(total),
-                      style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text(
+                        NumberFormat.decimalPattern().format(total),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     Text(

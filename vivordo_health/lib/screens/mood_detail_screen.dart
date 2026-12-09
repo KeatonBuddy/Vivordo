@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vivordo_health/widgets/apple_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:vivordo_health/src/services/metrics_repository.dart';
 import 'package:vivordo_health/src/utils/day_key.dart';
 import 'package:vivordo_health/src/utils/detail_insights.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
@@ -17,6 +18,7 @@ import 'package:vivordo_health/widgets/metric_day_breakdown.dart';
 import 'package:vivordo_health/src/utils/smooth_chart_path.dart';
 import '../src/utils/chart_text.dart';
 import 'metric_history_screen.dart';
+import '../widgets/card_carry.dart';
 
 class MoodDetailScreen extends StatefulWidget {
   const MoodDetailScreen({super.key});
@@ -47,34 +49,25 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
     _ => 'Monthly',
   };
 
-  // Made once: a new stream on each rebuild re-sent the whole range.
+  // Home's history, already in memory: no read of its own to wait for.
   late final _mood = _moodStream();
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> _moodStream() {
+  Stream<List<MetricDay>> _moodStream() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return const Stream.empty();
-    final now = DateTime.now();
-    final oldest = now.subtract(const Duration(days: 59));
-    return FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('metrics_daily')
-        .where(
-          FieldPath.documentId,
-          isGreaterThanOrEqualTo: localDayKey(oldest),
-        )
-        .where(FieldPath.documentId, isLessThanOrEqualTo: localDayKey(now))
-        .orderBy(FieldPath.documentId)
-        .snapshots();
+    return MetricsRepository.instance.watchRecentDays(
+      uid: uid,
+      now: DateTime.now(),
+    );
   }
 
-  List<_MoodDay> _rangeData(QuerySnapshot<Map<String, dynamic>>? snapshot) {
+  List<_MoodDay> _rangeData(List<MetricDay>? snapshot) {
     final today = DateUtils.dateOnly(DateTime.now());
     if (_rangeIndex == 0) {
-      final todayDoc = (snapshot?.docs ?? const [])
+      final todayDoc = (snapshot ?? const [])
           .where((doc) => doc.id == localDayKey(today))
           .firstOrNull;
-      final mood = todayDoc?.data()['mood'] as Map?;
+      final mood = todayDoc?.day['mood'] as Map?;
       final entries = <_MoodDay>[];
       for (final raw in mood?['entries'] as List? ?? const []) {
         if (raw is! Map || raw['score'] is! num) continue;
@@ -91,9 +84,9 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
     }
 
     final values = <String, int>{};
-    for (final doc in snapshot?.docs ?? const []) {
+    for (final doc in snapshot ?? const []) {
       values[doc.id] =
-          ((doc.data()['mood'] as Map?)?['avg'] as num?)?.round() ?? 0;
+          ((doc.day['mood'] as Map?)?['avg'] as num?)?.round() ?? 0;
     }
     return List.generate(_rangeDays, (index) {
       final date = today.subtract(Duration(days: _rangeDays - index - 1));
@@ -101,38 +94,36 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
     });
   }
 
-  List<int> _usualValues(QuerySnapshot<Map<String, dynamic>>? snapshot) {
+  List<int> _usualValues(List<MetricDay>? snapshot) {
     final cutoff = DateUtils.dateOnly(
       DateTime.now(),
     ).subtract(Duration(days: _rangeDays));
-    return (snapshot?.docs ?? const [])
+    return (snapshot ?? const [])
         .where((doc) {
           final date = DateTime.tryParse(doc.id);
           return date != null && date.isBefore(cutoff);
         })
         // Days without a check-in aren't a mood of 0.
-        .map((doc) => ((doc.data()['mood'] as Map?)?['avg'] as num?)?.round())
+        .map((doc) => ((doc.day['mood'] as Map?)?['avg'] as num?)?.round())
         .whereType<int>()
         .toList();
   }
 
   /// Each day's average mood by date, for the insight.
-  DayValues _dayValues(QuerySnapshot<Map<String, dynamic>>? snapshot) => {
-    for (final doc in snapshot?.docs ?? const [])
-      if (((doc.data()['mood'] as Map?)?['avg'] as num?) case final v?)
+  DayValues _dayValues(List<MetricDay>? snapshot) => {
+    for (final doc in snapshot ?? const [])
+      if (((doc.day['mood'] as Map?)?['avg'] as num?) case final v?)
         ?DateTime.tryParse(doc.id): v.toDouble(),
   };
 
   /// Today's check-ins, oldest first.
-  List<MoodCheckIn> _todayCheckIns(
-    QuerySnapshot<Map<String, dynamic>>? snapshot,
-  ) {
+  List<MoodCheckIn> _todayCheckIns(List<MetricDay>? snapshot) {
     final today = localDayKey(DateTime.now());
     final mood =
-        (snapshot?.docs ?? const [])
+        (snapshot ?? const [])
                 .where((doc) => doc.id == today)
                 .firstOrNull
-                ?.data()['mood']
+                ?.day['mood']
             as Map?;
     return [
       for (final raw in mood?['entries'] as List? ?? const [])
@@ -164,7 +155,7 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<List<MetricDay>>(
         stream: _mood,
         builder: (context, snapshot) {
           // 6M and Y read the lifetime history instead; the stream stays
@@ -190,9 +181,9 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
             usualValues,
             // The chart's band: the last 28 days, whatever range is showing.
             usualRange([
-              for (final doc in snapshot.data?.docs ?? const [])
+              for (final doc in snapshot.data ?? const [])
                 if (doc.id.compareTo(since) >= 0)
-                  ?((doc.data()['mood'] as Map?)?['avg'] as num?)?.toDouble(),
+                  ?((doc.day['mood'] as Map?)?['avg'] as num?)?.toDouble(),
             ]),
             moodInsight(
               values: _dayValues(snapshot.data),
@@ -241,7 +232,10 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
           const SizedBox(height: 18),
           // W and M use the same card as 6M and Y, so the bars morph.
           if (_rangeIndex == 0) ...[
-            _summaryCard(average, change, recorded.length),
+            CarryTarget(
+              CarryPart.card,
+              child: _summaryCard(average, change, recorded.length),
+            ),
             const SizedBox(height: 26),
             Text(
               '$_rangeName trend',
@@ -342,7 +336,10 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _iconBubble(CupertinoIcons.smiley, _moodColor),
+              CarryTarget(
+                CarryPart.icon,
+                child: _iconBubble(CupertinoIcons.smiley, _moodColor),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -356,12 +353,15 @@ class _MoodDetailScreenState extends State<MoodDetailScreen> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text(
-                      average == 0 ? 'No data' : _moodLabel(average),
-                      style: TextStyle(
-                        fontSize: average == 0 ? 30 : 42,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
+                    CarryTarget(
+                      CarryPart.number,
+                      child: Text(
+                        average == 0 ? 'No data' : _moodLabel(average),
+                        style: TextStyle(
+                          fontSize: average == 0 ? 30 : 42,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     Text(

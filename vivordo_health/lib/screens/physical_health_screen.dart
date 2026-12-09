@@ -14,6 +14,7 @@ import '../widgets/apple_ui.dart';
 import '../widgets/building_ring_centre.dart';
 import '../widgets/contextual_insight_bar.dart' show vivordoScreenOpener;
 import '../widgets/visible_stream_builder.dart';
+import '../widgets/card_carry.dart';
 
 const _green = Color(0xFF1D9E75);
 const _amber = Color(0xFFFF9500);
@@ -99,33 +100,43 @@ class _PhysicalHealthScreenState extends State<PhysicalHealthScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
             children: [
-              _Card(
-                child: Row(
-                  children: [
-                    _Ring(score: view.score, size: 92, building: view.building),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _label(context, 'Last 4 weeks'),
-                          const SizedBox(height: 6),
-                          Text(
-                            view.status,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            view.note,
-                            style: TextStyle(color: colors.textSecondary),
-                          ),
-                        ],
+              CarryTarget(
+                CarryPart.card,
+                child: _Card(
+                  child: Row(
+                    children: [
+                      CarryTarget(
+                        CarryPart.icon,
+                        child: _Ring(
+                          score: view.score,
+                          size: 92,
+                          building: view.building,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _label(context, 'Last 4 weeks'),
+                            const SizedBox(height: 6),
+                            Text(
+                              view.status,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              view.note,
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -330,9 +341,12 @@ class _Ring extends StatelessWidget {
         if (score == null && building != null)
           BuildingRingCentre(building!, width: size - 32)
         else
-          Text(
-            score == null ? '--' : '$score',
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+          CarryTarget(
+            CarryPart.number,
+            child: Text(
+              score == null ? '--' : '$score',
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+            ),
           ),
       ],
     ),
