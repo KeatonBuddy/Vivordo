@@ -821,7 +821,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (FirebaseAuth.instance.currentUser == null) {
       return _buildScaffold(
         sleepHours: null,
-        sleepIsWhoop: false,
         steps: null,
         activeCalories: 0,
         healthExerciseMinutes: null,
@@ -844,7 +843,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final stressMap = data?['stress'] as Map?;
         final hrvMap = data?['hrv'] as Map?;
         final sleepMap = data?['sleep'] as Map?;
-        final sleepIsWhoop = sleepMap?['source'] == 'whoop';
         if (!loading) _refreshForNewSleep(sleepMap?['wakeTime']);
         final stepsMap = data?['steps'] as Map?;
         _todayStepsByHour = stepsMap?['byHour'] as List?;
@@ -943,7 +941,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
             return _buildScaffold(
               sleepHours: sleepHours,
-              sleepIsWhoop: sleepIsWhoop,
               steps: steps,
               activeCalories: activeCalories,
               healthExerciseMinutes: (exerciseTimeMap?['healthSum'] as num?)
@@ -1133,7 +1130,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildScaffold({
     required double? sleepHours,
-    required bool sleepIsWhoop,
     required int? steps,
     required int activeCalories,
     required double? healthExerciseMinutes,
@@ -1166,7 +1162,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const SizedBox(height: 20),
                 _buildCapacityCard(
                   sleepHours: sleepHours,
-                  sleepIsWhoop: sleepIsWhoop,
                   latestHeartRate: latestHeartRate,
                   steps: steps,
                   moodScore: moodScore,
@@ -1717,7 +1712,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildCapacityCard({
     required double? sleepHours,
-    required bool sleepIsWhoop,
     required LatestHeartRateReading? latestHeartRate,
     required int? steps,
     required double? moodScore,
@@ -1744,8 +1738,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             evening: plan?.evening ?? false,
             vitalsKey: widget.vitalsKey,
             onInfoTap: _showCapacityInfo,
-            showWhoopBadge:
-                sleepIsWhoop || latestHeartRate?.source == 'whoop_ble',
             showNumbers: showNumbers,
             vitals: [
               (

@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../src/utils/day_effort.dart';
 import '../src/utils/server_capacity.dart';
-import '../theme/vivordo_theme.dart';
 import 'daily_brief_card.dart';
-import 'whoop_source_badge.dart';
 
 /// One of the three readings along the bottom of [HomeCapacityCard].
 typedef HomeVital = ({
@@ -125,7 +123,6 @@ class HomeCapacityCard extends StatefulWidget {
     this.mornings = const [],
     this.evening = false,
     this.vitalsKey,
-    this.showWhoopBadge = false,
     this.showNumbers = true,
   });
 
@@ -147,7 +144,6 @@ class HomeCapacityCard extends StatefulWidget {
   final List<HomeVital> vitals;
   final Key? vitalsKey;
   final VoidCallback onInfoTap;
-  final bool showWhoopBadge;
 
   /// Off in words mode: states instead of scores.
   final bool showNumbers;
@@ -246,12 +242,6 @@ class _HomeCapacityCardState extends State<HomeCapacityCard> {
         ),
       ),
       const Spacer(),
-      // The dark badge keeps the white WHOOP mark legible on the gradient.
-      if (widget.showWhoopBadge)
-        Theme(
-          data: VivordoTheme.dark,
-          child: const WhoopSourceBadge(compact: true),
-        ),
       if (_canExpand)
         _iconButton(
           label: _open ? 'Show less' : 'Show the rest of today',
