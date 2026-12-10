@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:async';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:provider/provider.dart';
 import '../widgets/visible_stream_builder.dart';
 import '../src/services/metrics_repository.dart';
@@ -387,6 +388,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (active != _onScreen) {
       _onScreen = active;
       _updateClock();
+      if (active) unawaited(_refreshPlanInputs());
     }
   }
 
@@ -429,6 +431,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (open != _appOpen) {
       _appOpen = open;
       _updateClock();
+      // Events added in the Calendar app while we were away, too.
+      if (open) unawaited(_refreshPlanInputs(calendar: true));
     }
   }
 
@@ -1066,9 +1070,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<List<_ScoredReachableEvent>> _loadReachableWindowScores(
-    DateTime todayStart,
-  ) async {
-    final events = await _getReachableWindowEventsFuture(todayStart);
+    DateTime todayStart, [
+    Future<List<gcal.Event>>? from,
+  ]) async {
+    final events = await (from ?? _getReachableWindowEventsFuture(todayStart));
     await CalendarCognitiveLoadService.loadChosenTypes();
     final timedEvents = events.where((event) {
       return event.status != 'cancelled' &&
@@ -3282,7 +3287,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return _scheduleEventsFuture!;
   }
 
-  Future<List<_ScheduleEvent>?> _loadScheduleEvents(DateTime todayStart) async {
+  Future<List<_ScheduleEvent>?> _loadScheduleEvents(
+    DateTime todayStart, [
+    Future<List<gcal.Event>>? from,
+  ]) async {
     final todayEnd = todayStart.add(const Duration(days: 1));
     final events = <_ScheduleEvent>[];
 
@@ -3298,7 +3306,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!signedIn) return null;
 
     try {
-      final calendarEvents = await _getReachableWindowEventsFuture(todayStart);
+      final calendarEvents =
+          await (from ?? _getReachableWindowEventsFuture(todayStart));
       events.addAll(
         calendarEvents.where((event) => event.status != 'cancelled').map((
           event,
@@ -3522,8 +3531,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  int _planRefresh = 0;
+
+  /// Refetches what Your day and the Capacity card are priced from (today's
+  /// workouts and usuals, and with [calendar] the events) and swaps it in
+  /// once loaded, so the cards keep showing meanwhile. My Day does the same
+  /// when it's shown and when the app reopens; Home kept the day's first
+  /// load, so its Capacity fell behind My Day's.
+  Future<void> _refreshPlanInputs({bool calendar = false}) async {
+    // Nothing loaded yet: the first build loads it.
+    if (_effortContextFuture == null || _scheduleEventsFuture == null) return;
+    final day = DateUtils.dateOnly(DateTime.now());
+    final refresh = ++_planRefresh;
+    final failures = CalendarService.fetchFailures;
+    final events = calendar ? _loadReachableWindowEvents(day) : null;
+    final (effortContext, scores, schedule) = await (
+      _loadEffortContext(day),
+      events == null
+          ? Future.value(null)
+          : _loadReachableWindowScores(day, events),
+      events == null ? Future.value(null) : _loadScheduleEvents(day, events),
+    ).wait;
+    if (!mounted || refresh != _planRefresh) return;
+    setState(() {
+      // A failed load comes back as the empty default: keep what's shown.
+      if (!identical(effortContext, const _EffortContext())) {
+        _effortContextFuture = SynchronousFuture(effortContext);
+        _effortContextDate = day;
+      }
+      if (events != null && CalendarService.fetchFailures == failures) {
+        _reachableWindowEventsFuture = events;
+        _reachableWindowEventsDate = day;
+        _reachableWindowScoresFuture = SynchronousFuture(scores!);
+        _reachableWindowScoresDate = day;
+        _scheduleEventsFuture = SynchronousFuture(schedule);
+        _scheduleEventsDate = day;
+      }
+    });
+  }
+
   void _refreshHomeCalendarCards() {
     if (!mounted) return;
+    _planRefresh++;
     setState(() {
       _reachableWindowEventsFuture = null;
       _reachableWindowEventsDate = null;
