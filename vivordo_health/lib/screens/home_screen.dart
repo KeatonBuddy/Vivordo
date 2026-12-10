@@ -1181,9 +1181,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  // Waits for the pull to spring back, then reloads in place. A page that
+  // changes height mid-bounce restarts the spring as a fling, and the page
+  // slid down past the top; clearing the cards first made that worse.
   Future<void> _refreshHome() async {
-    _refreshHomeCalendarCards();
-    await _hourlyHeartKey.currentState?.refresh(force: true);
+    final position = PrimaryScrollController.maybeOf(
+      context,
+    )?.positions.singleOrNull;
+    if (position != null && position.isScrollingNotifier.value) {
+      final settled = Completer<void>();
+      void check() {
+        if (!position.isScrollingNotifier.value && !settled.isCompleted) {
+          settled.complete();
+        }
+      }
+
+      position.isScrollingNotifier.addListener(check);
+      await settled.future;
+      position.isScrollingNotifier.removeListener(check);
+    }
+    if (!mounted) return;
+    await Future.wait([
+      _refreshPlanInputs(calendar: true),
+      if (_hourlyHeartKey.currentState case final heart?)
+        heart.refresh(force: true),
+    ]);
   }
 
   /// One scrolling pane of the page; [refresh] adds pull-to-refresh.
