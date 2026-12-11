@@ -1363,7 +1363,10 @@ class _HeartEffortNote extends StatelessWidget {
                       ? 'Took $change more than planned'
                       : change < 0
                       ? 'Took ${-change} less than planned'
-                      : 'Counted as planned · ${planned.round()}',
+                      : factor.factor == null || factor.factor == 1
+                      ? 'Counted as planned · ${planned.round()}'
+                      // Scaled, but too small an event to move a point.
+                      : 'About as planned · ${planned.round()}',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w800,
