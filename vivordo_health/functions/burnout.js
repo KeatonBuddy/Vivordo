@@ -238,8 +238,16 @@ function details(signals) {
   for (const name of ["capacity", "effort", "mood"]) {
     areas[name] = pick(signals[name]) ?? null;
   }
+  // A strained area names what moved with it, even below the bar a driver
+  // needs on its own (worse on most days, by at least its smallest change):
+  // otherwise Capacity can drift with nothing shown behind it.
+  const strained = new Set(Object.entries(signals)
+      .filter(([name, signal]) => SIGNALS[name].headline && signal.elevated)
+      .map(([name]) => SIGNALS[name].group));
   const drivers = Object.entries(signals)
-      .filter(([name, signal]) => !SIGNALS[name].headline && signal.elevated)
+      .filter(([name, signal]) => !SIGNALS[name].headline &&
+        (signal.elevated || (strained.has(SIGNALS[name].group) &&
+          signal.score > 0 && signal.worseDays * 2 > signal.days)))
       .sort(([, a], [, b]) => b.score - a.score)
       .map(([name, signal]) => ({name, ...pick(signal)}));
   return {areas, drivers};

@@ -187,3 +187,15 @@ test("the push names the areas that drifted", () => {
   assert.equal(warningBody({}),
       "Your last two weeks look different from your usual. Take a look at what's changed.");
 });
+
+test("lower Capacity names a smaller sleep drop behind it", () => {
+  // Capacity clearly down; sleep short on 9 of 14 nights, too few to be a
+  // driver on its own, and nothing in the Effort area moves.
+  const results = evaluateRange(history({shape: (ago) => ago < 14 ? {capacity: 62, sleep: ago % 5 < 3 ? 6.2 : 7.4} : {}}), END, END);
+  const [last] = results;
+  assert.equal(last.level, "watch");
+  const sleep = last.drivers.find((d) => d.name === "sleepHours");
+  assert.ok(sleep, JSON.stringify(last.drivers));
+  assert.equal(sleep.elevated, false);
+  assert.ok(!last.drivers.some((d) => d.name === "backToBack" || d.name === "afterHoursMinutes"));
+});

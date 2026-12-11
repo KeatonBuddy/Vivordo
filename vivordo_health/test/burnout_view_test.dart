@@ -43,7 +43,9 @@ void main() {
       'while Capacity and Mood held steady.',
     );
     expect(view.areas[1].word, 'Heavier · 11 of 14 days');
-    expect(view.drivers, ['1h 10m after hours a day (usual 20m)']);
+    expect(view.drivers, [
+      (now: '1h 10m after hours a day', usual: '20m', rising: true),
+    ]);
     expect(
       view.suggestions.first,
       'Protect one evening this week from after-hours work',
@@ -72,7 +74,11 @@ void main() {
       'over a week.',
     );
     expect(view.areas[2].word, 'Slightly lower');
-    expect(view.drivers.first, 'Sleep 6h 12m a night (usual 7h 03m)');
+    expect(view.drivers.first, (
+      now: 'Sleep 6h 12m a night',
+      usual: '7h 03m',
+      rising: false,
+    ));
     expect(view.suggestions, hasLength(3));
   });
 
@@ -93,8 +99,7 @@ void main() {
       'Mood: Not enough data yet.\n'
       'Behind it: 5.0 back-to-backs a day (usual 2.0).\n'
       "The app suggested: Add 15-minute gaps between tomorrow's events; "
-      'Move one priority that can wait to next week; '
-      'Take a short walk between your busiest blocks.',
+      'Move one priority that can wait to next week.',
     );
   });
 

@@ -40,8 +40,9 @@ class BurnoutView {
   final String title, body;
   final List<BurnoutArea> areas;
 
-  /// What's behind it, e.g. "Sleep 6h 10m a night (usual 7h 05m)".
-  final List<String> drivers;
+  /// What's behind it, e.g. "Sleep 6h 10m a night" with usual "7h 05m";
+  /// [rising] when the number went up (resting heart rate), not down.
+  final List<({String now, String? usual, bool rising})> drivers;
   final List<String> suggestions;
 
   /// 0–1 towards the first check while learning.
@@ -55,7 +56,8 @@ class BurnoutView {
   String get chatContext => [
     'Level: $level${early ? ' (an early check, from the first few weeks)' : ''}.',
     for (final a in areas) '${a.name}: ${a.word}.',
-    if (drivers.isNotEmpty) 'Behind it: ${drivers.join('; ')}.',
+    if (drivers.isNotEmpty)
+      'Behind it: ${drivers.map((d) => d.usual == null ? d.now : '${d.now} (usual ${d.usual})').join('; ')}.',
     if (suggestions.isNotEmpty) 'The app suggested: ${suggestions.join('; ')}.',
   ].join('\n');
 
@@ -182,25 +184,37 @@ String _join(List<String> words) => words.length < 2
 
 String _hoursMinutes(num minutes) => hoursMinutes(minutes / 60);
 
-String? _driverText(Map d) {
+({String now, String? usual, bool rising})? _driverText(Map d) {
   final recent = d['recent'] as num?;
   final usual = d['usual'] as num?;
   if (recent == null || usual == null) return null;
-  return switch (d['name']) {
-    'sleepHours' =>
-      'Sleep ${_hoursMinutes(recent * 60)} a night (usual ${_hoursMinutes(usual * 60)})',
-    'restingHeartRate' =>
-      'Resting heart rate ${recent.round()} bpm (usual ${usual.round()})',
-    'hrv' => 'HRV ${recent.round()} ms (usual ${usual.round()})',
+  final text = switch (d['name']) {
+    'sleepHours' => (
+      'Sleep ${_hoursMinutes(recent * 60)} a night',
+      _hoursMinutes(usual * 60),
+    ),
+    'restingHeartRate' => (
+      'Resting heart rate ${recent.round()} bpm',
+      '${usual.round()} bpm',
+    ),
+    'hrv' => ('HRV ${recent.round()} ms', '${usual.round()} ms'),
     // The daily ratio of this week to the usual one.
-    'trainingLoad' when usual > 0 =>
+    'trainingLoad' when usual > 0 => (
       'Training load about ${((recent / usual - 1) * 100).round()}% above your usual',
-    'backToBack' =>
-      '${recent.toStringAsFixed(1)} back-to-backs a day (usual ${usual.toStringAsFixed(1)})',
-    'afterHoursMinutes' =>
-      '${_hoursMinutes(recent)} after hours a day (usual ${_hoursMinutes(usual)})',
+      null,
+    ),
+    'backToBack' => (
+      '${recent.toStringAsFixed(1)} back-to-backs a day',
+      usual.toStringAsFixed(1),
+    ),
+    'afterHoursMinutes' => (
+      '${_hoursMinutes(recent)} after hours a day',
+      _hoursMinutes(usual),
+    ),
     _ => null,
   };
+  if (text == null) return null;
+  return (now: text.$1, usual: text.$2, rising: recent > usual);
 }
 
 List<String> _suggestions(Set<Object?> drivers, Set<String> strained) {
@@ -219,7 +233,9 @@ List<String> _suggestions(Set<Object?> drivers, Set<String> strained) {
       'Make time for one thing you enjoy this week',
     if (strained.contains('Effort'))
       'Move one priority that can wait to next week',
-    'Take a short walk between your busiest blocks',
+    // Only what fits what's off: no catch-all tip.
+    if (strained.contains('Capacity'))
+      'Keep tomorrow lighter while your energy is low',
   ];
   return picks.take(3).toList();
 }

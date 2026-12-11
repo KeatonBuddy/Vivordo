@@ -123,7 +123,13 @@ void main() {
         {'name': 'trainingLoad', 'recent': 1.6, 'usual': 1.0},
       ],
     }, '2026-10-01')!;
-    expect(view.drivers, ['Training load about 60% above your usual']);
+    expect(view.drivers, [
+      (
+        now: 'Training load about 60% above your usual',
+        usual: null,
+        rising: true,
+      ),
+    ]);
     expect(
       view.suggestions.first,
       'Take an easier week: swap one hard session for a walk',

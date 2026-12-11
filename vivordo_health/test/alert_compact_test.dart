@@ -56,6 +56,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(folded, 2);
     expect(find.text('Last 2 weeks vs your normal'), findsOneWidget);
+    // Nothing measured behind it: the sheet says so instead of leaving a gap.
+    expect(find.textContaining("there isn't one clear cause"), findsOneWidget);
   });
 
   testWidgets("a training-load card's top line folds it back", (tester) async {

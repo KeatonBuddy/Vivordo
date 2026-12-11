@@ -393,24 +393,92 @@ class _BurnoutDetails extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (view.drivers.isNotEmpty) ...[
-                  section(
-                    view.level == 'warning'
-                        ? 'What\'s driving it'
-                        : 'Behind it',
+                if (view.level == 'watch' ||
+                    view.level == 'warning' ||
+                    view.drivers.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18, bottom: 8),
+                    child: Text(
+                      view.level == 'warning'
+                          ? 'What\'s driving it'
+                          : 'Behind it',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
                   ),
-                  for (final driver in view.drivers)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text('• $driver', style: secondary(14)),
+                  if (view.drivers.isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: color.withValues(alpha: .35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (i, driver) in view.drivers.indexed) ...[
+                            if (i > 0) const SizedBox(height: 10),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Icon(
+                                    driver.rising
+                                        ? CupertinoIcons.arrow_up_right
+                                        : CupertinoIcons.arrow_down_right,
+                                    color: _levelTextColor(colors, view.level),
+                                    size: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        driver.now,
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                      if (driver.usual case final usual?)
+                                        Text(
+                                          'Usual $usual',
+                                          style: secondary(13),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  // Watch or Warning with nothing measured behind it: say so
+                  // rather than leave the reader guessing.
+                  if (view.drivers.isEmpty)
+                    Text(
+                      'Your sleep, resting heart rate, HRV and schedule are '
+                      'all close to usual, so there isn\'t one clear cause.',
+                      style: secondary(14),
                     ),
                 ],
                 if (view.level == 'watch')
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
                     child: Text(
-                      'Nothing to act on yet. If a second area starts '
-                      'drifting too, this becomes a warning.',
+                      'Best dealt with now, while it\'s one area. If a '
+                      'second starts drifting too, this becomes a warning.',
                       style: secondary(),
                     ),
                   ),
