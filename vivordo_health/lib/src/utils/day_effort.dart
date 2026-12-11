@@ -89,6 +89,9 @@ final _workoutTitle = RegExp(
 
 const _untimedPoints = {'light': 2, 'demanding': 6};
 
+/// What an untimed priority of [effort] takes (light, moderate, demanding).
+int untimedPriorityPoints(Object? effort) => _untimedPoints[effort] ?? 4;
+
 /// In-app workout intensity in points per minute, as the server
 /// (functions/effort.js `workoutIntensity`).
 double workoutIntensity(String text) {
@@ -230,10 +233,10 @@ DayEffort buildDayEffort({
     );
   }
   for (final p in untimedDone) {
-    soFar += _untimedPoints[p.effort] ?? 4;
+    soFar += untimedPriorityPoints(p.effort);
   }
   for (final effort in untimedOpen) {
-    demand += _untimedPoints[effort] ?? 4;
+    demand += untimedPriorityPoints(effort);
   }
   // Workouts planned in the calendar: their remaining minutes' physical
   // Effort, as the server will count them once they're logged.

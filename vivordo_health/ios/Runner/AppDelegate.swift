@@ -13,6 +13,9 @@ import WidgetKit
   private var vo2MaxChannel: FlutterMethodChannel?
   private let vo2MaxReader = Vo2MaxReader()
   private let sleepObserver = SleepObserver()
+  /// One at a time: two snapshots a few milliseconds apart (a priority moved
+  /// to tomorrow changes both days) must not interleave their keys.
+  private static let snapshotQueue = DispatchQueue(label: "com.vivordo.health.snapshot", qos: .utility)
   private var pendingWorkoutLaunch = false
   private var pendingWidgetDestination: String?
   // The Capacity Live Activity's push tokens ("start", "activity", "day"),
@@ -178,7 +181,7 @@ import WidgetKit
         if call.method == "updateSnapshot",
            let values = call.arguments as? [String: Any] {
           let changedKeys = Set(values.keys)
-          DispatchQueue.global(qos: .utility).async {
+          Self.snapshotQueue.async {
             guard let defaults = UserDefaults(suiteName: "group.com.vivordo.health") else {
               DispatchQueue.main.async { result(nil) }
               return

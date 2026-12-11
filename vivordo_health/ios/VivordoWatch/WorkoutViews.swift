@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 private let fitness = Color(red: 0.36, green: 0.79, blue: 0.65)
 private let calorie = Color(red: 0.94, green: 0.63, blue: 0.19)
@@ -14,9 +15,12 @@ struct WorkoutStartView: View {
   let onStart: () -> Void
 
   var body: some View {
-    List {
+    // Tiles inside the scene's margins, like the Do page, not an edge-to-edge List.
+    ScrollView {
+      VStack(spacing: 5) {
       if let line = capacityLine {
-        Text(line).font(.caption2).foregroundStyle(WatchPalette.secondary).listRowBackground(Color.clear)
+        Text(line).font(.caption2).foregroundStyle(WatchPalette.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
       ForEach(store.snapshot?.workouts ?? []) { saved in
         Button {
@@ -40,13 +44,25 @@ struct WorkoutStartView: View {
       Button { start("Workout", .strength, []) } label: {
         row("Empty workout", nil, icon: "plus", color: WatchPalette.secondary)
       }
+      }
+      .buttonStyle(.plain)
+      .scenePadding(.horizontal)
     }
     .navigationTitle("Workout")
   }
 
-  /// A nudge from today's Capacity, never a block.
+  /// A nudge from today's Capacity, never a block: by what's left once the
+  /// rest of today's plan has happened, else (not live yet) the morning's.
+  /// ponytail: fixed cut-offs (a hard hour takes about 15, a moderate one
+  /// about 8); learn them from his own workouts if they read wrong.
   private var capacityLine: String? {
-    guard let score = store.snapshot?.capacityScore else { return nil }
+    guard let s = store.snapshot else { return nil }
+    if let left = s.capacityLeft, let spare = s.capacityByTonight {
+      let room = spare >= 15 ? "room for a hard one" : spare >= 8 ? "room for a moderate one"
+        : spare >= 0 ? "room for an easy one" : "the day is full, go easy"
+      return "\(left) left · \(room)"
+    }
+    guard let score = s.capacityScore else { return nil }
     let fits = score >= 80 ? "a hard session fits" : score >= 50 ? "a moderate session fits" : "an easy session fits"
     return "Capacity \(score) · \(fits)"
   }
@@ -60,13 +76,15 @@ struct WorkoutStartView: View {
     HStack(spacing: 10) {
       Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(color).frame(width: 24)
       VStack(alignment: .leading, spacing: 1) {
-        Text(title).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         if let detail {
           Text(detail).font(.caption2).foregroundStyle(WatchPalette.secondary)
         }
       }
+      Spacer(minLength: 0)
     }
-    .padding(.vertical, 4)
+    .padding(.horizontal, 10).padding(.vertical, 8)
+    .background(WatchPalette.tile, in: RoundedRectangle(cornerRadius: 16))
   }
 }
 
@@ -159,7 +177,7 @@ private struct StrengthView: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: 4) {
         Header(color: fitness)
         HStack {
           HeartRateLine()
@@ -178,17 +196,19 @@ private struct StrengthView: View {
               .lineLimit(1).minimumScaleFactor(0.75)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(10)
+          .padding(.horizontal, 10).padding(.vertical, 6)
           .background(WatchPalette.tile, in: RoundedRectangle(cornerRadius: 14))
+          // Our own pills, shorter than the system's buttons, so the whole
+          // screen fits a 40 mm watch and stays clear of its bottom corners.
           HStack(spacing: 6) {
             Button { workout.startRest() } label: {
-              Label(clock(TimeInterval(WorkoutSession.restSeconds)), systemImage: "timer")
-                .font(.footnote.weight(.semibold))
+              pill(WatchPalette.capacity) {
+                Label(clock(TimeInterval(WorkoutSession.restSeconds)), systemImage: "timer")
+              }
             }
-            .tint(WatchPalette.capacity)
-            Button("Log set", action: onLog)
-              .font(.footnote.weight(.semibold))
+            Button(action: onLog) { pill(.white) { Text("Log set") } }
           }
+          .buttonStyle(.plain)
         } else {
           Text("Add an exercise to log sets, or just keep moving.")
             .font(.footnote).foregroundStyle(WatchPalette.secondary)
@@ -197,6 +217,16 @@ private struct StrengthView: View {
       }
       .scenePadding(.horizontal)
     }
+  }
+
+  private func pill(_ color: Color, @ViewBuilder label: () -> some View) -> some View {
+    label()
+      .font(.footnote.weight(.semibold))
+      .foregroundStyle(color)
+      .lineLimit(1)
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 8)
+      .background(color.opacity(0.2), in: Capsule())
   }
 
   private func setLine(_ e: WorkoutSession.Exercise) -> String {
@@ -408,9 +438,9 @@ private struct WorkoutControlsView: View {
 
   var body: some View {
     ScrollView {
-      VStack(spacing: 8) {
+      VStack(spacing: 6) {
         Header(color: workout.kind.isCardio ? WatchPalette.demand : fitness)
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
           control("End", icon: "xmark", color: WatchPalette.stress) { workout.end() }
           control(workout.paused ? "Resume" : "Pause", icon: workout.paused ? "arrow.clockwise" : "pause.fill",
                   color: calorie) { workout.togglePause() }
@@ -427,12 +457,15 @@ private struct WorkoutControlsView: View {
   }
 
   private func control(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      VStack(spacing: 4) {
+    // By screen width (36 on a 40 mm watch, 46 on a 46 mm one), so both rows
+    // and their labels sit above the page dots and the bottom corners.
+    let size = WKInterfaceDevice.current().screenBounds.width * 0.22
+    return Button(action: action) {
+      VStack(spacing: 2) {
         Image(systemName: icon)
-          .font(.title3.weight(.bold))
+          .font((size < 40 ? Font.body : .title3).weight(.bold))
           .foregroundStyle(color)
-          .frame(width: 46, height: 46)
+          .frame(width: size, height: size)
           .background(color.opacity(0.22), in: Circle())
         Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
       }
@@ -446,6 +479,7 @@ private struct WorkoutControlsView: View {
 private struct WorkoutSummaryView: View {
   private let units = WatchUnits.current
   @EnvironmentObject private var workout: WorkoutSession
+  @EnvironmentObject private var store: WatchSnapshotStore
   let summary: WorkoutSession.Summary
 
   var body: some View {
@@ -480,6 +514,24 @@ private struct WorkoutSummaryView: View {
           Text("Most time in Zone \(most + 1) · \(Int(summary.zoneSeconds[most] / 60)) min")
             .font(.caption2).foregroundStyle(WatchPalette.secondary)
         }
+        if let took {
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+              Text("−\(took.points)")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(WatchPalette.capacity)
+              Text("from your Capacity").font(.caption2).foregroundStyle(WatchPalette.secondary)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            (Text("\(took.left) left").foregroundStyle(.white)
+              + Text(took.tonight.map { $0 < 0 ? " · short by \(-$0)" : " · \($0) by tonight" } ?? "")
+                .foregroundStyle((took.tonight ?? 0) < 0 ? WatchPalette.short : WatchPalette.demand))
+              .font(.footnote.weight(.semibold))
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(8)
+          .background(WatchPalette.tile, in: RoundedRectangle(cornerRadius: 14))
+        }
         Text(footer).font(.caption2).foregroundStyle(WatchPalette.secondary)
         Button("Done") { workout.close() }.font(.footnote.weight(.semibold))
       }
@@ -491,7 +543,17 @@ private struct WorkoutSummaryView: View {
     if summary.seconds < 30 { return "Too short to save." }
     let health = workout.savedToHealth == true ? "Saved to Health. "
       : workout.savedToHealth == nil ? "Saving to Health… " : ""
-    return health + "Your iPhone adds it to your workouts and today's Effort."
+    return health + (took == nil ? "Your iPhone adds it to your workouts and takes it off today's Capacity." : "")
+  }
+
+  /// What it took, once the phone has counted it: how far Capacity left
+  /// has dropped since the workout ended.
+  /// ponytail: a meeting hour ending in the same moment lands in this
+  /// number too; the phone would have to send the workout's own points.
+  private var took: (points: Int, left: Int, tonight: Int?)? {
+    guard let before = summary.capacityBefore, let s = store.snapshot, let left = s.capacityLeft,
+          let at = s.updatedAt, at > summary.endedAt, left < before else { return nil }
+    return (before - left, left, s.capacityByTonight)
   }
 
   private var zoneBar: some View {

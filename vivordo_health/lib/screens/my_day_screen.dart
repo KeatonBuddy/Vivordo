@@ -73,6 +73,7 @@ import '../src/utils/meeting_patterns.dart';
 import '../src/utils/training_load_view.dart';
 import '../src/utils/burnout_view.dart';
 import '../src/utils/day_fixes.dart';
+import '../src/utils/watch_action.dart';
 import '../src/utils/plan_my_day.dart';
 import '../src/utils/score_breakdown.dart';
 import '../src/utils/my_day_alerts.dart';
@@ -324,6 +325,12 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     unawaited(_loadWrapUp());
     unawaited(_loadFixHistory());
     CalendarService.eventsChanged.addListener(_onEventsChanged);
+    HomeWidgetService.watchWorkoutSaved.addListener(_onWatchWorkout);
+  }
+
+  // Not showing: the workouts reload when the screen next does.
+  void _onWatchWorkout() {
+    if (mounted && _screenActive) _loadEffortContext(_priorityDay);
   }
 
   bool? _capacityProvisional;
@@ -773,22 +780,21 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     }
     // Tomorrow's plan too, for the Live Activity's morning start.
     final tomorrowPriorities = _tomorrowPrioritySnapshot.value;
+    int? tomorrowDemand;
     if (tomorrowPriorities.hasData && !tomorrowPriorities.hasError) {
       final tomorrow = _tomorrow;
-      unawaited(
-        publishCapacityPlan(
-          capacityPlan(
-            dayKey: localDayKey(tomorrow),
-            start: tomorrow,
-            wrapUp: tomorrow.add(Duration(minutes: _wrapUpMinutes)),
-            items: _effortItems(tomorrow, [
-              for (final e in _tomorrowEvents)
-                if (!e.isAllDay) e,
-            ], tomorrowPriorities.data!),
-            untimedOpen: _untimedOpen(tomorrow, tomorrowPriorities.data!),
-          ),
-        ),
+      final tomorrowPlan = capacityPlan(
+        dayKey: localDayKey(tomorrow),
+        start: tomorrow,
+        wrapUp: tomorrow.add(Duration(minutes: _wrapUpMinutes)),
+        items: _effortItems(tomorrow, [
+          for (final e in _tomorrowEvents)
+            if (!e.isAllDay) e,
+        ], tomorrowPriorities.data!),
+        untimedOpen: _untimedOpen(tomorrow, tomorrowPriorities.data!),
       );
+      tomorrowDemand = tomorrowPlan.demand.round();
+      unawaited(publishCapacityPlan(tomorrowPlan));
     }
     final timed = [
       for (final e in _events)
@@ -802,20 +808,63 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     );
     final live = plan.live;
     if (live == null) return;
+    final today = DateUtils.dateOnly(now);
+    final wrapUp = today.add(Duration(minutes: _wrapUpMinutes));
+    final items = _effortItems(today, timed, priorities.data!);
+    // Short by tonight: the Watch offers the priority to move, if there's one.
+    final fix = live.byTonight >= 0
+        ? null
+        // Unranked: the card's top three and its learning (a kind you keep
+        // skipping is dropped) are about the phone's card; this is the
+        // Watch's only fix.
+        : _dayFixes(
+            now,
+            timed,
+            priorities.data!,
+            ranked: false,
+          ).where((f) => f.kind == DayFixKind.movePriority).firstOrNull;
+    final fixPriority = fix == null
+        ? null
+        : priorities.data!
+              .where(
+                (p) =>
+                    'priority:${p.reference.path}' == fix.id ||
+                    p.reference.path == fix.id,
+              )
+              .firstOrNull;
     unawaited(
       publishCapacityLeft(
         live,
-        capacityLeftPath(
-          day: plan.day,
-          live: live,
+        capacityLeftPath(day: plan.day, live: live, now: now, wrapUp: wrapUp),
+        capacityBlocks(items),
+        dayItems: watchDayItemValues(
           now: now,
-          wrapUp: DateUtils.dateOnly(
-            now,
-          ).add(Duration(minutes: _wrapUpMinutes)),
+          items: items,
+          priorityIds: {
+            for (final p in priorities.data!)
+              'priority:${p.reference.path}': p.id,
+          },
+          untimed: [
+            for (final p in priorities.data!)
+              if (!p.completed &&
+                  !p.habit &&
+                  (p.isAllDay ||
+                      p.sourceStart == null ||
+                      !DateUtils.isSameDay(p.sourceStart, today)))
+                (id: p.id, title: p.title, effort: p.planning['effort']),
+          ],
+          wrapUpMinutes: _wrapUpMinutes,
         ),
-        capacityBlocks(
-          _effortItems(DateUtils.dateOnly(now), timed, priorities.data!),
-        ),
+        dayFix: fix == null || fixPriority == null
+            ? const {}
+            : {
+                'priorityId': fixPriority.id,
+                'title': fix.title,
+                'saved': fix.demandSaved.round(),
+                'day': localDayKey(today),
+              },
+        tomorrowDemand: tomorrowDemand,
+        wrapUp: wrapUp,
       ),
     );
   }
@@ -924,6 +973,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     CalendarService.eventsChanged.removeListener(_onEventsChanged);
+    HomeWidgetService.watchWorkoutSaved.removeListener(_onWatchWorkout);
     _clockTimer?.cancel();
     _briefSnapshot.dispose();
     _capacitySnapshot.dispose();
@@ -2412,6 +2462,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
     List<_CalendarEvent> events,
     List<DailyPriority> priorities, {
     DateTime? day,
+    bool ranked = true,
   }) {
     final today = DateUtils.dateOnly(now);
     final planDay = day ?? today;
@@ -2462,7 +2513,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
           ? const []
           : fitDayToEnergy(forecast: energy, items: items, now: from),
     ).where((f) => calendar || f.kind != DayFixKind.addBreak).toList();
-    return rankByHistory(found, _fixHistory, today);
+    return ranked ? rankByHistory(found, _fixHistory, today) : found;
   }
 
   /// day_fixes for [day] (default today). Fixes offered the evening before
@@ -2902,30 +2953,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
   ) async {
     final from = p.date ?? DateUtils.dateOnly(DateTime.now());
     Future<void> moveTo(DailyPriority priority, DateTime to) =>
-        DailyPriorityService.editPriority(
-          priority,
-          title: priority.title,
-          date: to,
-          scheduledAt: p.sourceStart == null
-              ? null
-              : DateTime(
-                  to.year,
-                  to.month,
-                  to.day,
-                  p.sourceStart!.hour,
-                  p.sourceStart!.minute,
-                ),
-          completed: false,
-          reminderMinutes: priority.reminderMinutes,
-          reminderTimeMinutes: priority.reminderTimeMinutes,
-          planning: {
-            ...priority.planning,
-            if (priority.planning['plannedDay'] != null)
-              'plannedDay': localDayKey(to),
-            if (p.sourceStart != null && p.sourceEnd != null)
-              'minutes': p.sourceEnd!.difference(p.sourceStart!).inMinutes,
-          },
-        );
+        DailyPriorityService.moveToDay(priority, to, keepTimeOf: p);
     try {
       await moveTo(p, day);
       unawaited(_logFixUsed(DayFixKind.movePriority));

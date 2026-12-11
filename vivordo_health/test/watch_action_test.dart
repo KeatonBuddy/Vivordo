@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vivordo_health/src/services/calendar_cognitive_load_service.dart';
+import 'package:vivordo_health/src/utils/day_effort.dart';
 import 'package:vivordo_health/src/services/workout_service.dart';
 import 'package:vivordo_health/src/utils/watch_action.dart';
 
@@ -146,5 +148,75 @@ void main() {
         ],
       },
     ]);
+  });
+
+  test('a priority moved on the Watch needs its id and day', () {
+    final queued = pendingWatchActions('me', [
+      {
+        'id': 'pendingWatch.9',
+        'kind': 'movePriority',
+        'at': 9000,
+        'account': 'me',
+        'priorityId': 'p7',
+        'day': '2026-12-10',
+      },
+      {
+        'id': 'pendingWatch.10',
+        'kind': 'movePriority',
+        'at': 9500,
+        'account': 'me',
+      },
+    ]);
+    expect(queued.single.priorityId, 'p7');
+    expect(queued.single.day, '2026-12-10');
+  });
+
+  test('the Watch gets what is still ahead, in order, with what it takes', () {
+    DateTime at(int hour) => DateTime(2026, 12, 10, hour);
+    EffortItem item(String id, int start, int end, {bool done = false}) => (
+      event: CalendarCognitiveEvent(
+        id: id,
+        title: id,
+        start: at(start),
+        end: at(end),
+      ),
+      score: CognitiveLoadScore(
+        eventId: id,
+        score: 40,
+        category: 'collaboration',
+        reason: '',
+        usedAi: false,
+        confidence: 0.85,
+      ),
+      done: done,
+      open: false,
+    );
+    final values = watchDayItemValues(
+      now: at(12),
+      items: [
+        item('late', 15, 16),
+        item('over', 9, 10),
+        item('priority:users/u/p1', 13, 14),
+        item('ticked', 14, 15, done: true),
+      ],
+      priorityIds: {'priority:users/u/p1': 'p1'},
+      untimed: [(id: 'p2', title: 'Book dentist', effort: 'light')],
+    );
+    expect(values.map((v) => v['title']), [
+      'priority:users/u/p1',
+      'late',
+      'Book dentist',
+    ]);
+    expect(values[0]['priorityId'], 'p1');
+    expect(values[1].containsKey('priorityId'), isFalse);
+    expect(
+      values[1]['cost'],
+      eventPoints(
+        item('late', 15, 16).event,
+        item('late', 15, 16).score,
+      ).round(),
+    );
+    expect(values[1]['cost'], greaterThan(0));
+    expect(values[2], {'title': 'Book dentist', 'cost': 2, 'priorityId': 'p2'});
   });
 }

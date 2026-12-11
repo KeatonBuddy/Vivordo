@@ -21,6 +21,10 @@ final class WatchSnapshotBridge: NSObject, WCSessionDelegate {
     // My Day's live Capacity and how it steps down through today
     "capacityLeftDay", "capacityLeftMorning", "capacityLeftTimes",
     "capacityLeftValues", "capacityByTonight",
+    // The Watch's day: spent and booked, what each remaining item takes, the
+    // priority to move when short, tomorrow's Demand, today's wrap-up time
+    "capacitySpent", "capacityBooked", "watchDayItems", "watchDayFix",
+    "capacityTomorrowDemand", "capacityWrapUpAt",
     // Demand
     "siriDemand", "siriDemandHeadline", "siriDemandAt",
     // Stress

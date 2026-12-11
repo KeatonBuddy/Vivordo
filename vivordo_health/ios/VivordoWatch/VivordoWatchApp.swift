@@ -6,7 +6,12 @@ struct VivordoWatchApp: App {
   @StateObject private var resets = ResetScheduler.shared
   @StateObject private var workout = WorkoutSession.shared
 
-  init() { ResetScheduler.shared.start() }
+  init() {
+    ResetScheduler.shared.start()
+    // Up even for a background launch (a notification's Move it), so what
+    // the watch did still reaches the phone.
+    _ = WatchSnapshotStore.shared
+  }
 
   var body: some Scene {
     WindowGroup {

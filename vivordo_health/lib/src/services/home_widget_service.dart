@@ -27,6 +27,10 @@ class HomeWidgetService {
 
   static const int siriSnapshotSchemaVersion = 1;
 
+  /// Bumped when a workout recorded on the Watch is saved, so My Day counts
+  /// it and the Watch hears what it took.
+  static final ValueNotifier<int> watchWorkoutSaved = ValueNotifier<int>(0);
+
   static const MethodChannel _channel = MethodChannel(
     'com.vivordo.health/home_widgets',
   );
@@ -225,8 +229,15 @@ class HomeWidgetService {
   static Future<void> _publishCapacityLeft(
     CapacityLeft live,
     List<({DateTime at, double left})> path,
-    List<CapacityBlock> blocks,
-  ) async {
+    List<CapacityBlock> blocks, {
+    // For the Watch: the rest of today with what each item takes, the
+    // priority to move when the plan is short, tomorrow's Demand and when
+    // today wraps up.
+    List<Map<String, Object>> dayItems = const [],
+    Map<String, Object> dayFix = const {},
+    int? tomorrowDemand,
+    DateTime? wrapUp,
+  }) async {
     if (!Platform.isIOS) return;
     DeskGlance.capacityLeft.value = live.left.round();
     final times = [for (final p in path) p.at.millisecondsSinceEpoch];
@@ -235,7 +246,8 @@ class HomeWidgetService {
     // Minute-to-minute rebuilds only send when a number moves.
     final signature =
         '$day|${live.morning}|${values.join(',')}|'
-        '${live.byTonight.round()}|$blocks';
+        '${live.byTonight.round()}|$blocks|${live.spent.round()}|'
+        '$dayItems|$dayFix|$tomorrowDemand';
     if (_lastCapacityLeftSignature == signature) return;
     _lastCapacityLeftSignature = signature;
     try {
@@ -245,6 +257,12 @@ class HomeWidgetService {
         'capacityLeftTimes': times,
         'capacityLeftValues': values,
         'capacityByTonight': live.byTonight.round(),
+        'capacitySpent': live.spent.round(),
+        'capacityBooked': live.booked.round(),
+        'watchDayItems': dayItems,
+        'watchDayFix': dayFix,
+        'capacityTomorrowDemand': tomorrowDemand ?? -1,
+        'capacityWrapUpAt': wrapUp?.millisecondsSinceEpoch ?? 0,
         // The Capacity Live Activity's timeline (AppDelegate.swift).
         'capacityBlocks': [
           for (final b in blocks)
@@ -589,6 +607,18 @@ class HomeWidgetService {
               DateTime.parse(action.day!),
               action.priorityId!,
             );
+          case 'movePriority':
+            // "Move it" on the Watch: the open priority goes to the next day.
+            final day = DateTime.parse(action.day!);
+            final priority = (await DailyPriorityService.forDay(
+              day,
+            )).where((p) => p.id == action.priorityId).firstOrNull;
+            if (priority != null && !priority.completed) {
+              await DailyPriorityService.moveToDay(
+                priority,
+                DateTime(day.year, day.month, day.day + 1),
+              );
+            }
           case 'workout':
             final workout = action.workout!;
             // One id per watch workout, so a replay of the queue is a no-op.
@@ -602,6 +632,7 @@ class HomeWidgetService {
                 exercises: workout.exercises,
                 customName: workout.name,
               );
+              watchWorkoutSaved.value++;
             }
         }
         await _channel.invokeMethod<void>('removeWatchActions', [action.id]);
@@ -734,6 +765,8 @@ class HomeWidgetService {
         'capacityLeftDay': '',
         'capacityLeftTimes': <int>[],
         'capacityLeftValues': <int>[],
+        'watchDayItems': <Map<String, Object>>[],
+        'watchDayFix': <String, Object>{},
         'capacityBlocks': <Map<String, Object>>[],
         'watchWorkouts': <Map<String, Object>>[],
         'siriMeetingPatterns': <Map<String, Object>>[],
@@ -1046,8 +1079,20 @@ Future<void> publishSiriDemand({
 Future<void> publishCapacityLeft(
   CapacityLeft live,
   List<({DateTime at, double left})> path,
-  List<CapacityBlock> blocks,
-) => HomeWidgetService._publishCapacityLeft(live, path, blocks);
+  List<CapacityBlock> blocks, {
+  List<Map<String, Object>> dayItems = const [],
+  Map<String, Object> dayFix = const {},
+  int? tomorrowDemand,
+  DateTime? wrapUp,
+}) => HomeWidgetService._publishCapacityLeft(
+  live,
+  path,
+  blocks,
+  dayItems: dayItems,
+  dayFix: dayFix,
+  tomorrowDemand: tomorrowDemand,
+  wrapUp: wrapUp,
+);
 
 /// Tomorrow's plan, for the server to start the Capacity Live Activity in
 /// the morning.

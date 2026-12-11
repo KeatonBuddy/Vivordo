@@ -1,4 +1,6 @@
 import 'package:vivordo_health/src/services/workout_service.dart';
+import 'package:vivordo_health/src/utils/day_effort.dart';
+import 'package:vivordo_health/src/utils/day_wrap_up.dart';
 
 /// A workout recorded on the watch (VivordoWatch/WorkoutSession.swift).
 typedef WatchWorkout = ({
@@ -48,6 +50,8 @@ List<PendingWatchAction> pendingWatchActions(String uid, List<Object?> raw) {
       'reset' => seconds is num,
       'checkIn' => score is num,
       'taskDone' => priorityId is String && day is String,
+      // A priority moved to the next day from the Watch's "Move it".
+      'movePriority' => priorityId is String && day is String,
       'workout' => true,
       _ => false,
     };
@@ -153,3 +157,44 @@ List<Map<String, Object>> watchWorkoutValues(
         ],
       },
 ];
+
+/// The rest of today for the Watch's day page (`watchDayItems`): what's
+/// still ahead of [now] in order, each with what it takes ([eventPoints]),
+/// then the open untimed priorities. [priorityIds] maps a timed priority's
+/// item id to the id the Watch ticks it off by.
+/// ponytail: 12 items at most, to keep the Watch's context small.
+List<Map<String, Object>> watchDayItemValues({
+  required DateTime now,
+  required List<EffortItem> items,
+  required Map<String, String> priorityIds,
+  required List<({String id, String title, Object? effort})> untimed,
+  int wrapUpMinutes = kDefaultDayWrapUpMinutes,
+}) {
+  final ahead = [
+    for (final item in items)
+      if (!item.done &&
+          item.event.end.isAfter(now) &&
+          item.event.contributesToSchedule)
+        item,
+  ]..sort((a, b) => a.event.start.compareTo(b.event.start));
+  return [
+    for (final item in ahead)
+      {
+        'title': item.event.title,
+        'startAt': item.event.start.millisecondsSinceEpoch,
+        'endAt': item.event.end.millisecondsSinceEpoch,
+        'cost': eventPoints(
+          item.event,
+          item.score,
+          wrapUpMinutes: wrapUpMinutes,
+        ).round(),
+        'priorityId': ?priorityIds[item.event.id],
+      },
+    for (final p in untimed)
+      {
+        'title': p.title,
+        'cost': untimedPriorityPoints(p.effort),
+        'priorityId': p.id,
+      },
+  ].take(12).toList();
+}

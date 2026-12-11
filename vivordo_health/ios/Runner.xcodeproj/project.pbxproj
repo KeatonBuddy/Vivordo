@@ -11,7 +11,6 @@
 		04A2AE78994AEF019D282D16 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3181F6BE4FDE79825768400D /* Foundation.framework */; };
 		05120749C2AFA26F43A1653C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7A2C736C8D8592AB905B47CF /* Assets.xcassets */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
-		1F9ADE109388958A762C2A07 /* FitnessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A79693329E1D53CE756A02 /* FitnessView.swift */; };
 		28A3D0E630866B4FC9C41DD7 /* VivordoLiveActivitiesBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19F98EC2C84D8D0D73454FD /* VivordoLiveActivitiesBundle.swift */; };
 		2B705A352A831855B941D03F /* WatchSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55D5E64966EA527729A4D8F8 /* WatchSnapshotStore.swift */; };
 		2C58FCABA0BB23487126A040 /* ResetScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8FD3543D2F433CB6E910AF /* ResetScheduler.swift */; };
@@ -22,7 +21,6 @@
 		4132A819774399AC33B294AE /* VivordoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = FEF2D47FB28A2084B16CC075 /* VivordoWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		42099C236C5C38758D7DD9B2 /* ScoreRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1B3D7A74D92D71DC607E3E /* ScoreRing.swift */; };
 		42A7ECC075610C5F3E9D1594 /* VivordoWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C48DB359CA783BCDF84022B9 /* VivordoWatchApp.swift */; };
-		45CDCD51A31FD6A1A3F89B37 /* StressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E99DF6AB92711D6C2FBFEFB0 /* StressView.swift */; };
 		5A7EF5869E9B650071ABFB1B /* VivordoLiveActivities.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 3DC4890E3C3D574D142A19D7 /* VivordoLiveActivities.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5D01618231CDC959FBC70284 /* VivordoWatchComplications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 52DA977A4A77360CA16761F8 /* VivordoWatchComplications.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5E1A0C0F2E9B000100A1B2C2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5E1A0C0F2E9B000100A1B2C1 /* PrivacyInfo.xcprivacy */; };
@@ -40,11 +38,11 @@
 		9C4504B371B6065BB81EBBD0 /* MoodView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 163A7586292778F218997B2A /* MoodView.swift */; };
 		9F519CC0929237EEDF569119 /* WatchSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4C90F42F3594F8501865A1C /* WatchSnapshot.swift */; };
 		A11B22C33D44E55F66000001 /* VivordoSiri.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11B22C33D44E55F66000002 /* VivordoSiri.swift */; };
-		B48F54D169529C1523ED876D /* MyDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB7C7B1398AD6974667D1B60 /* MyDayView.swift */; };
 		BA644C2995CE208BC7A4E151 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9769B0E1461A63F68FE8B3C5 /* SwiftUI.framework */; };
 		C1E08F341412F1820D2E9ACB /* ResetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 760B1B72AC74A7E8F6EF61C0 /* ResetView.swift */; };
 		CEDCE221C9789951F5B8A162 /* WorkoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E8C22F1C9B00672DC3F034 /* WorkoutViews.swift */; };
 		CF092A7BC7FDA92CE5AD2A17 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3181F6BE4FDE79825768400D /* Foundation.framework */; };
+		D2EFA714BB52C6E34D332E3D /* StartResetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66A9F9ACB89DAE6EA32C8832 /* StartResetIntent.swift */; };
 		D45E7AF08880A7FEC2C5669B /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297BF264381953EB62A48DAA /* TodayView.swift */; };
 		D4CA8C230FAB17E1E450DA9A /* ScoreRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1B3D7A74D92D71DC607E3E /* ScoreRing.swift */; };
 		DF1F84554B27D077E880C159 /* WatchSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4C90F42F3594F8501865A1C /* WatchSnapshot.swift */; };
@@ -52,6 +50,7 @@
 		E3EA9C7A363A6733DC155342 /* WatchActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88B87152E6B8ADFDEC981B98 /* WatchActions.swift */; };
 		EA69AD591C2E2EC76AAD0D3F /* WatchSnapshotBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A2425EC427CDDAD9FFA983 /* WatchSnapshotBridge.swift */; };
 		F3A3A110376E9A3FDE7A8F9A /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2324904A0C68F265553A812D /* WorkoutActivityAttributes.swift */; };
+		FDDB12234210EB172CB76C84 /* StartResetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66A9F9ACB89DAE6EA32C8832 /* StartResetIntent.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -154,6 +153,7 @@
 		5E1A0C0F2E9B000100A1B2C1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		5E1A0C0F2E9B000100A1B2C3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		666666A711653B0B8B1246DE /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
+		66A9F9ACB89DAE6EA32C8832 /* StartResetIntent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StartResetIntent.swift; sourceTree = "<group>"; };
 		6CB42B10A243A9A584D4D3BA /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		6FEF2950D00951151414E8ED /* VivordoWatchComplications.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = VivordoWatchComplications.entitlements; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -181,15 +181,12 @@
 		A11B22C33D44E55F66000002 /* VivordoSiri.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VivordoSiri.swift; sourceTree = "<group>"; };
 		A62C718CDCF9B02A16451E59 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B19F98EC2C84D8D0D73454FD /* VivordoLiveActivitiesBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VivordoLiveActivitiesBundle.swift; sourceTree = "<group>"; };
-		B1A79693329E1D53CE756A02 /* FitnessView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FitnessView.swift; sourceTree = "<group>"; };
 		B7219B281A5B74845B0A87C6 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		C48DB359CA783BCDF84022B9 /* VivordoWatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VivordoWatchApp.swift; sourceTree = "<group>"; };
 		C4C90F42F3594F8501865A1C /* WatchSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchSnapshot.swift; sourceTree = "<group>"; };
 		C59D64EBFECA7171123966DB /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = "<group>"; };
 		DFA22FC311BD6C9AAED001F3 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5A2425EC427CDDAD9FFA983 /* WatchSnapshotBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchSnapshotBridge.swift; sourceTree = "<group>"; };
-		E99DF6AB92711D6C2FBFEFB0 /* StressView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StressView.swift; sourceTree = "<group>"; };
-		FB7C7B1398AD6974667D1B60 /* MyDayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MyDayView.swift; sourceTree = "<group>"; };
 		FB9FC009AD0191AD2D8D3219 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		FEF2D47FB28A2084B16CC075 /* VivordoWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VivordoWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -260,6 +257,7 @@
 			children = (
 				C4C90F42F3594F8501865A1C /* WatchSnapshot.swift */,
 				8E1B3D7A74D92D71DC607E3E /* ScoreRing.swift */,
+				66A9F9ACB89DAE6EA32C8832 /* StartResetIntent.swift */,
 			);
 			path = VivordoWatchShared;
 			sourceTree = "<group>";
@@ -362,9 +360,6 @@
 				2E8FD3543D2F433CB6E910AF /* ResetScheduler.swift */,
 				760B1B72AC74A7E8F6EF61C0 /* ResetView.swift */,
 				88B87152E6B8ADFDEC981B98 /* WatchActions.swift */,
-				FB7C7B1398AD6974667D1B60 /* MyDayView.swift */,
-				E99DF6AB92711D6C2FBFEFB0 /* StressView.swift */,
-				B1A79693329E1D53CE756A02 /* FitnessView.swift */,
 				163A7586292778F218997B2A /* MoodView.swift */,
 				35B9DCFD148260B3754FC206 /* WorkoutSession.swift */,
 				76E8C22F1C9B00672DC3F034 /* WorkoutViews.swift */,
@@ -737,12 +732,10 @@
 				2C58FCABA0BB23487126A040 /* ResetScheduler.swift in Sources */,
 				C1E08F341412F1820D2E9ACB /* ResetView.swift in Sources */,
 				E3EA9C7A363A6733DC155342 /* WatchActions.swift in Sources */,
-				B48F54D169529C1523ED876D /* MyDayView.swift in Sources */,
-				45CDCD51A31FD6A1A3F89B37 /* StressView.swift in Sources */,
-				1F9ADE109388958A762C2A07 /* FitnessView.swift in Sources */,
 				9C4504B371B6065BB81EBBD0 /* MoodView.swift in Sources */,
 				E036756C1D661903DD5A4D6D /* WorkoutSession.swift in Sources */,
 				CEDCE221C9789951F5B8A162 /* WorkoutViews.swift in Sources */,
+				FDDB12234210EB172CB76C84 /* StartResetIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -753,6 +746,7 @@
 				35182E221860411FC6C79520 /* VivordoWatchComplications.swift in Sources */,
 				9F519CC0929237EEDF569119 /* WatchSnapshot.swift in Sources */,
 				D4CA8C230FAB17E1E450DA9A /* ScoreRing.swift in Sources */,
+				D2EFA714BB52C6E34D332E3D /* StartResetIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

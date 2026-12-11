@@ -35,3 +35,29 @@ struct ScoreRing: View {
     .accessibilityLabel(value.map { "\($0) of 100" } ?? "No score yet")
   }
 }
+
+/// Today's Capacity as one bar: spent, still booked, free by tonight.
+struct DayStrip: View {
+  let spent: Int
+  let booked: Int
+  let free: Int
+  var height: CGFloat = 6
+
+  var body: some View {
+    let parts = [max(spent, 0), max(booked, 0), max(free, 0)]
+    let colors = [Color(white: 0.32), WatchPalette.demand, WatchPalette.capacity]
+    let total = CGFloat(max(parts.reduce(0, +), 1))
+    GeometryReader { geometry in
+      HStack(spacing: 2) {
+        ForEach(0..<3, id: \.self) { index in
+          if parts[index] > 0 {
+            Capsule().fill(colors[index])
+              .frame(width: max(3, (geometry.size.width - 4) * CGFloat(parts[index]) / total))
+          }
+        }
+      }
+    }
+    .frame(height: height)
+    .accessibilityLabel("\(spent) spent, \(booked) booked, \(max(free, 0)) free")
+  }
+}

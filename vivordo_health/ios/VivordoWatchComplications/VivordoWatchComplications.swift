@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -5,12 +6,33 @@ import WidgetKit
 struct VivordoWatchComplicationsBundle: WidgetBundle {
   var body: some Widget {
     CapacityComplication()
+    if #available(watchOS 26.0, *) {
+      ResetControl()
+    }
+  }
+}
+
+/// Take a minute, as a button for the Smart Stack, Control Centre and the
+/// Action button.
+@available(watchOS 26.0, *)
+struct ResetControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    StaticControlConfiguration(kind: "VivordoReset") {
+      ControlWidgetButton(action: StartResetIntent()) {
+        Label("Take a minute", systemImage: "wind")
+      }
+    }
+    .displayName("Take a minute")
+    .description("One minute of guided breathing.")
   }
 }
 
 struct CapacityEntry: TimelineEntry {
   let date: Date
   let snapshot: WatchSnapshot?
+  /// Raised in the minutes before something on the plan, so the Smart Stack
+  /// brings the card up when what it takes matters.
+  var relevance: TimelineEntryRelevance? = nil
 }
 
 struct CapacityProvider: TimelineProvider {
@@ -32,10 +54,20 @@ struct CapacityProvider: TimelineProvider {
     let steps = (snapshot?.capacityLeftSteps ?? []).prefix(24).map {
       CapacityEntry(date: $0, snapshot: WatchSnapshot.load(now: $0))
     }
+    // A quarter of an hour before each thing still ahead (six at most).
+    let lead: TimeInterval = 15 * 60
+    let before = (snapshot?.dayItems ?? []).compactMap(\.start)
+      .map { $0.addingTimeInterval(-lead) }.filter { $0 > now }.prefix(6)
+      .map {
+        CapacityEntry(date: $0, snapshot: WatchSnapshot.load(now: $0),
+                      relevance: TimelineEntryRelevance(score: 80, duration: lead))
+      }
     // Midnight drops yesterday's live Capacity even if no reload runs.
     let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(24 * 60 * 60))
-    completion(Timeline(entries: [CapacityEntry(date: now, snapshot: snapshot)] + steps
-                          + [CapacityEntry(date: midnight, snapshot: WatchSnapshot.load(now: midnight))],
+    let entries = ([CapacityEntry(date: now, snapshot: snapshot)] + steps + before
+                     + [CapacityEntry(date: midnight, snapshot: WatchSnapshot.load(now: midnight))])
+      .sorted { $0.date < $1.date }
+    completion(Timeline(entries: entries,
                         policy: .after(now.addingTimeInterval(30 * 60))))
   }
 }
@@ -82,12 +114,35 @@ struct CapacityComplicationView: View {
         .font(.system(.title2, design: .rounded).weight(.bold))
         .widgetCurvesContent()
         .widgetLabel {
-          Gauge(value: Double(demand ?? 0), in: 0...100) {
-            Text("Demand")
+          if left != nil, let tonight {
+            Text(tonight)
+          } else {
+            Gauge(value: Double(demand ?? 0), in: 0...100) {
+              Text("Demand")
+            }
+            .tint(WatchPalette.demand)
           }
-          .tint(WatchPalette.demand)
         }
     case .accessoryRectangular:
+      if let left, let s = entry.snapshot, let spent = s.capacitySpent, let booked = s.capacityBooked,
+         let free = s.capacityByTonight {
+        // Live: what's left and by tonight, what's next and what it takes,
+        // and the day as one bar.
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(left) left").font(.headline).foregroundStyle(WatchPalette.capacity).widgetAccentable()
+            Text("· \(tonight ?? "")").font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+          }
+          if let next = s.dayItems.first(where: { ($0.start ?? .distantPast) > entry.date }), let start = next.start {
+            Text("\(start, format: .dateTime.hour().minute()) \(next.title)\(next.cost > 0 ? " −\(next.cost)" : "")")
+              .font(.caption).lineLimit(1)
+          } else {
+            Text("Started at \(s.capacityMorning ?? left)").font(.caption)
+          }
+          DayStrip(spent: spent, booked: booked, free: free, height: 5)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
       HStack(spacing: 8) {
         ScoreRing(value: capacity, color: WatchPalette.capacity, lineWidth: 6)
           .frame(width: 44, height: 44)
@@ -104,6 +159,7 @@ struct CapacityComplicationView: View {
           }
         }
         Spacer(minLength: 0)
+      }
       }
     default:
       if let left, let tonight {

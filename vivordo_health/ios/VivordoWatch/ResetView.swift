@@ -30,33 +30,36 @@ struct ResetView: View {
   // MARK: Breathing
 
   private var breathing: some View {
-    ZStack {
-      Circle().fill(Color(white: 0.16)).frame(width: 150, height: 150)
-      // The animation sits on the circles alone so the words swap the moment
-      // the circle starts moving, not when it arrives.
-      Circle().fill(Color(red: 0.33, green: 0.29, blue: 0.72)).frame(width: 150, height: 150)
-        .scaleEffect(inhale ? 0.82 : 0.6)
-        .animation(.easeInOut(duration: Double(Self.half)), value: inhale)
-      Circle().fill(WatchPalette.capacity).frame(width: 150, height: 150)
-        .scaleEffect(inhale ? 0.6 : 0.36)
-        .animation(.easeInOut(duration: Double(Self.half)), value: inhale)
-      VStack(spacing: 2) {
-        Text(clock(secondsLeft))
-          .font(.system(size: 30, weight: .bold, design: .rounded))
-          .monospacedDigit()
-        Text(inhale ? "Breathe in" : "Breathe out")
-          .font(.footnote.weight(.semibold))
+    VStack(spacing: 4) {
+      // Sized to the space the watch leaves, so nothing meets the corners
+      // or the caption on a 40 mm screen.
+      ZStack {
+        Circle().fill(Color(white: 0.16))
+        // The animation sits on the circles alone so the words swap the moment
+        // the circle starts moving, not when it arrives. Both moving circles
+        // are light, so the dark words read on either.
+        Circle().fill(WatchPalette.capacity)
+          .scaleEffect(inhale ? 0.92 : 0.68)
+          .animation(.easeInOut(duration: Double(Self.half)), value: inhale)
+        Circle().fill(Color(red: 0.85, green: 0.83, blue: 0.98))
+          .scaleEffect(inhale ? 0.64 : 0.42)
+          .animation(.easeInOut(duration: Double(Self.half)), value: inhale)
+        VStack(spacing: 0) {
+          Text(clock(secondsLeft))
+            .font(.system(size: 28, weight: .bold, design: .rounded))
+            .monospacedDigit()
+          Text(inhale ? "Breathe in" : "Breathe out")
+            .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.16))
       }
-      .foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.16))
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .overlay(alignment: .topLeading) {
-      Text("Reset").font(.headline).foregroundStyle(WatchPalette.capacity).padding(.leading, 6)
-    }
-    .overlay(alignment: .bottom) {
+      .aspectRatio(1, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       Text(next.map { "Before \($0.title)" } ?? "Press the crown to stop")
         .font(.caption2).foregroundStyle(WatchPalette.secondary).lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
+    .scenePadding(.horizontal)
     .onReceive(tick) { _ in step() }
     .onReceive(heart.$bpm) { bpm in
       if startRate == nil, let bpm { startRate = bpm }
@@ -86,23 +89,27 @@ struct ResetView: View {
   // MARK: Done
 
   private var done: some View {
-    VStack(spacing: 8) {
-      Image(systemName: "checkmark.circle.fill")
-        .font(.system(size: 44))
-        .foregroundStyle(Color(red: 0.36, green: 0.79, blue: 0.65))
-      Text("Reset done").font(.headline)
-      Text(heartLine.title).font(.footnote).foregroundStyle(WatchPalette.secondary)
-      if let detail = heartLine.detail {
-        Text(detail).font(.footnote.weight(.semibold))
+    ScrollView {
+      VStack(spacing: 6) {
+        Image(systemName: "checkmark.circle.fill")
+          .font(.system(size: 36))
+          .foregroundStyle(Color(red: 0.36, green: 0.79, blue: 0.65))
+        Text("Reset done").font(.headline)
+        Text(heartLine.title).font(.footnote).foregroundStyle(WatchPalette.secondary)
+        if let detail = heartLine.detail {
+          Text(detail).font(.footnote.weight(.semibold))
+        }
+        if let next, next.start > Date() {
+          // The relative format brings its own "in".
+          Text("\(next.title) \(next.start, format: .relative(presentation: .numeric))")
+            .font(.caption2).foregroundStyle(WatchPalette.secondary).lineLimit(2)
+            .multilineTextAlignment(.center)
+        }
+        Button("Done", action: onDone).padding(.top, 4)
       }
-      if let next, next.start > Date() {
-        Text("\(next.title) in \(next.start, format: .relative(presentation: .numeric))")
-          .font(.caption2).foregroundStyle(WatchPalette.secondary).lineLimit(2)
-          .multilineTextAlignment(.center)
-      }
-      Button("Done", action: onDone).padding(.top, 4)
+      .frame(maxWidth: .infinity)
+      .scenePadding(.horizontal)
     }
-    .padding(.horizontal, 4)
   }
 
   private var heartLine: (title: String, detail: String?) {

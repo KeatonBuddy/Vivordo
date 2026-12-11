@@ -42,6 +42,26 @@ struct WatchSnapshot: Equatable {
     let exercises: [Exercise]
   }
 
+  /// One thing still ahead today with what it takes (`watchDayItems`):
+  /// an event or timed priority, or an untimed priority (no times).
+  struct DayItem: Equatable, Identifiable {
+    let id: Int
+    let title: String
+    let start: Date?
+    let end: Date?
+    let cost: Int
+    /// Set for a priority, which the watch can tick off.
+    let priorityId: String?
+  }
+
+  /// The priority to move to tomorrow when today's plan is short.
+  struct Fix: Equatable {
+    let priorityId: String
+    let title: String
+    let saved: Int
+    let day: String
+  }
+
   let capacityScore: Int?
   let capacityLabel: String
   let capacityNote: String
@@ -55,6 +75,17 @@ struct WatchSnapshot: Equatable {
   let capacityByTonight: Int?
   /// When the live value steps down later today, for complication timelines.
   let capacityLeftSteps: [Date]
+  /// Today's Capacity already used and still booked; with `capacityByTonight`
+  /// (free) they make up the day. Nil unless the Capacity is live.
+  let capacitySpent: Int?
+  let capacityBooked: Int?
+  /// What's still ahead today, in order; empty unless live.
+  let dayItems: [DayItem]
+  let fix: Fix?
+  /// Tomorrow's plan in the same points, when the phone knows it.
+  let tomorrowDemand: Int?
+  /// When today wraps up (the phone's end-of-day time).
+  let wrapUp: Date?
   let stressScore: Int?
   let stressDrivers: [String]
   let latestHeartRate: Int?
@@ -102,6 +133,12 @@ struct WatchSnapshot: Equatable {
       capacityMorning: live ? morning : nil,
       capacityByTonight: live ? int(defaults, "capacityByTonight") : nil,
       capacityLeftSteps: path.map(\.at).filter { $0 > now },
+      capacitySpent: live ? int(defaults, "capacitySpent") : nil,
+      capacityBooked: live ? int(defaults, "capacityBooked") : nil,
+      dayItems: live ? dayItems(defaults, now: now) : [],
+      fix: live ? fix(defaults, today: today) : nil,
+      tomorrowDemand: live ? positive(defaults, "capacityTomorrowDemand") : nil,
+      wrapUp: live ? milliseconds(defaults, "capacityWrapUpAt") : nil,
       stressScore: hasStress ? int(defaults, "stressScore") : nil,
       stressDrivers: hasStress ? defaults.stringArray(forKey: "stressDrivers") ?? [] : [],
       latestHeartRate: positive(defaults, "siriHeartRateLatest"),
@@ -158,6 +195,36 @@ struct WatchSnapshot: Equatable {
     guard d.object(forKey: key) != nil else { return nil }
     let value = d.double(forKey: key)
     return value > 0 ? value : nil
+  }
+
+  private static func milliseconds(_ d: UserDefaults, _ key: String) -> Date? {
+    let value = d.double(forKey: key)
+    return value > 0 ? Date(timeIntervalSince1970: value / 1000) : nil
+  }
+
+  /// Timed items that haven't ended, then the untimed priorities.
+  private static func dayItems(_ d: UserDefaults, now: Date) -> [DayItem] {
+    let raw = d.array(forKey: "watchDayItems") as? [[String: Any]] ?? []
+    return raw.enumerated().compactMap { index, item in
+      guard let title = item["title"] as? String else { return nil }
+      func date(_ key: String) -> Date? {
+        (item[key] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+      }
+      let end = date("endAt")
+      if let end, end <= now { return nil }
+      return DayItem(
+        id: index, title: title, start: date("startAt"), end: end,
+        cost: (item["cost"] as? NSNumber)?.intValue ?? 0,
+        priorityId: item["priorityId"] as? String
+      )
+    }
+  }
+
+  private static func fix(_ d: UserDefaults, today: String) -> Fix? {
+    guard let raw = d.dictionary(forKey: "watchDayFix"),
+          let id = raw["priorityId"] as? String, let title = raw["title"] as? String,
+          let day = raw["day"] as? String, day == today else { return nil }
+    return Fix(priorityId: id, title: title, saved: (raw["saved"] as? NSNumber)?.intValue ?? 0, day: day)
   }
 
   /// `updatedAt` is seconds since 1970; every other date key is milliseconds.

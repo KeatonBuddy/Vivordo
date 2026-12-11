@@ -640,6 +640,36 @@ class DailyPriorityService {
     await _syncReminder(reference);
   }
 
+  /// Moves [priority] to [to], keeping the time of day of [keepTimeOf]
+  /// (default: its own) if it has one.
+  static Future<void> moveToDay(
+    DailyPriority priority,
+    DateTime to, {
+    DailyPriority? keepTimeOf,
+  }) {
+    final timed = keepTimeOf ?? priority;
+    final start = timed.sourceStart;
+    final end = timed.sourceEnd;
+    return editPriority(
+      priority,
+      title: priority.title,
+      date: to,
+      scheduledAt: start == null
+          ? null
+          : DateTime(to.year, to.month, to.day, start.hour, start.minute),
+      completed: false,
+      reminderMinutes: priority.reminderMinutes,
+      reminderTimeMinutes: priority.reminderTimeMinutes,
+      planning: {
+        ...priority.planning,
+        if (priority.planning['plannedDay'] != null)
+          'plannedDay': localDayKey(to),
+        if (start != null && end != null)
+          'minutes': end.difference(start).inMinutes,
+      },
+    );
+  }
+
   /// Sets how many times [habit] was done on its day (0 to its target),
   /// ticking it off at the target and recording the day for its streak.
   /// ponytail: no transaction, so taps work offline; two taps faster than

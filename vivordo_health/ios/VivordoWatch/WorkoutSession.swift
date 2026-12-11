@@ -60,6 +60,10 @@ final class WorkoutSession: NSObject, ObservableObject, HKWorkoutSessionDelegate
     let km: Double
     /// Seconds in zones 1–5.
     let zoneSeconds: [Double]
+    /// When it ended and the Capacity left then, to show what it took once
+    /// the phone has counted it.
+    let endedAt: Date
+    let capacityBefore: Int?
   }
 
   static let restSeconds = 75
@@ -210,7 +214,8 @@ final class WorkoutSession: NSObject, ObservableObject, HKWorkoutSessionDelegate
       name: name, kind: kind, seconds: seconds, calories: Int(calories.rounded()),
       averageHeartRate: heartRateCount > 0 ? Int((heartRateSum / Double(heartRateCount)).rounded()) : nil,
       maxHeartRate: heartRateMax > 0 ? heartRateMax : nil,
-      sets: logged, km: km, zoneSeconds: zoneSeconds
+      sets: logged, km: km, zoneSeconds: zoneSeconds,
+      endedAt: end, capacityBefore: WatchSnapshot.load(now: end)?.capacityLeft
     )
     WKInterfaceDevice.current().play(.success)
     guard seconds >= 30 else { return }
