@@ -15,11 +15,18 @@ import 'metric_history_screen.dart';
 import '../widgets/card_carry.dart';
 
 class ActiveCaloriesDetailScreen extends StatefulWidget {
-  const ActiveCaloriesDetailScreen({super.key, this.initialRange = 1});
+  const ActiveCaloriesDetailScreen({
+    super.key,
+    this.initialRange = 1,
+    this.pickToday = false,
+  });
 
-  /// The range it opens on: 0 is Day, 1 Week. A tile opens it on Day,
-  /// where the tile's own number is.
+  /// The range it opens on: 0 is Day, 1 Week.
   final int initialRange;
+
+  /// Opens with today's bar picked: a tile opening it brings its number
+  /// (today's calories) to that bar's line.
+  final bool pickToday;
 
   @override
   State<ActiveCaloriesDetailScreen> createState() =>
@@ -215,19 +222,23 @@ class _ActiveCaloriesDetailScreenState
               child: _summaryCard(total, average, change, goal, progress),
             )
           else
-            MetricChartCard(
-              label: 'Daily average',
-              number: NumberFormat.decimalPattern().format(average),
-              unit: 'kcal',
-              range:
-                  '${dayRangeText(data.first.date)} · '
-                  '${NumberFormat.decimalPattern().format(total)} total',
-              note: change == null ? null : _changeText(change),
-              chart: _chartCard(data, dailyGoal),
-              caption:
-                  'Each bar is a day. The dashed line is your goal. The '
-                  'solid bar is your best day.',
-              footer: _goalProgress(goal, progress),
+            CarryTarget(
+              CarryPart.card,
+              fromNumber: true,
+              child: MetricChartCard(
+                label: 'Daily average',
+                number: NumberFormat.decimalPattern().format(average),
+                unit: 'kcal',
+                range:
+                    '${dayRangeText(data.first.date)} · '
+                    '${NumberFormat.decimalPattern().format(total)} total',
+                note: change == null ? null : _changeText(change),
+                chart: _chartCard(data, dailyGoal),
+                caption:
+                    'Each bar is a day. The dashed line is your goal. The '
+                    'solid bar is your best day.',
+                footer: _goalProgress(goal, progress),
+              ),
             ),
           if (_rangeIndex != 0) ...[
             const SizedBox(height: 26),
@@ -410,6 +421,7 @@ class _ActiveCaloriesDetailScreenState
     return MetricBarChart(
       selected: _day,
       onSelected: _pick,
+      carried: widget.pickToday ? data.length - 1 : null,
       values: values,
       labels: dayBarLabels([for (final day in data) day.date]),
       tooltips: [
@@ -431,7 +443,7 @@ class _ActiveCaloriesDetailScreenState
 
   /// The day picked in the chart or in "By day" (an index into the range's
   /// days); both show the same one.
-  int? _day;
+  late int? _day = widget.pickToday ? _rangeDays - 1 : null;
 
   void _pick(int? day) => setState(() => _day = day);
 
