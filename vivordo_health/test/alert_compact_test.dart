@@ -48,6 +48,23 @@ void main() {
     expect(find.text(burnout.body), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Show less'));
     expect(folded, 1);
+    // Anywhere on the top line folds it, not just the small chevron; the
+    // body still opens the details.
+    await tester.tap(find.text('Burnout check · warning'));
+    expect(folded, 2);
+    await tester.tap(find.text(burnout.body));
+    await tester.pumpAndSettle();
+    expect(folded, 2);
+    expect(find.text('Last 2 weeks vs your normal'), findsOneWidget);
+  });
+
+  testWidgets("a training-load card's top line folds it back", (tester) async {
+    var folded = 0;
+    await tester.pumpWidget(
+      host(TrainingLoadAlert(view: load, onCollapse: () => folded++)),
+    );
+    await tester.tap(find.text('Training load · ${load.label}'));
+    expect(folded, 1);
   });
 
   testWidgets('a training-load alert starts as one row', (tester) async {

@@ -82,61 +82,64 @@ class BurnoutCard extends StatelessWidget {
       child: InkWell(
         onTap: () => _open(context),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (view.level == 'steady') ...[
-                    Container(
-                      width: 9,
-                      height: 9,
-                      decoration: const BoxDecoration(
-                        color: _teal,
-                        shape: BoxShape.circle,
+              // The whole top line folds the card back, from the card's
+              // edge down: the chevron alone was too small to hit, and a
+              // near miss opened the details instead.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onCollapse,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 6),
+                  child: Row(
+                    children: [
+                      if (view.level == 'steady') ...[
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: const BoxDecoration(
+                            color: _teal,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          _levelLabel(view.level),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: alert
+                                ? _levelTextColor(colors, view.level)
+                                : colors.textSecondary,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    child: Text(
-                      _levelLabel(view.level),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: alert
-                            ? _levelTextColor(colors, view.level)
-                            : colors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  if (onCollapse != null)
-                    Semantics(
-                      button: true,
-                      label: 'Show less',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onCollapse,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 0, 8),
+                      if (onCollapse != null)
+                        Semantics(
+                          container: true,
+                          button: true,
+                          label: 'Show less',
                           child: Icon(
                             CupertinoIcons.chevron_up,
                             color: colors.textSecondary,
                             size: 20,
                           ),
+                        )
+                      else
+                        Icon(
+                          CupertinoIcons.chevron_right,
+                          color: colors.textSecondary,
+                          size: 20,
                         ),
-                      ),
-                    )
-                  else
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      color: colors.textSecondary,
-                      size: 20,
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 6),
               Text(
                 view.title,
                 style: TextStyle(

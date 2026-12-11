@@ -372,42 +372,44 @@ class TrainingLoadAlert extends StatelessWidget {
       child: InkWell(
         onTap: () => _open(context),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Training load · ${view.label}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _coral,
+              // The whole top line folds the card back (the chevron alone
+              // was too small to hit).
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onCollapse,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Training load · ${view.label}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _coral,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  if (onCollapse != null)
-                    Semantics(
-                      button: true,
-                      label: 'Show less',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onCollapse,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 0, 8),
+                      if (onCollapse != null)
+                        Semantics(
+                          container: true,
+                          button: true,
+                          label: 'Show less',
                           child: Icon(
                             CupertinoIcons.chevron_up,
                             color: colors.textSecondary,
                             size: 20,
                           ),
                         ),
-                      ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 6),
               Text(
                 'You\'ve trained a lot more than usual',
                 style: TextStyle(
