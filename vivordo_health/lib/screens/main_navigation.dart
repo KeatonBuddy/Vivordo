@@ -35,6 +35,8 @@ import '../src/services/analytics_service.dart';
 import '../src/services/circle_profile_service.dart';
 import '../src/services/day_record_service.dart';
 import '../src/services/event_invite_service.dart';
+import '../src/services/open_streak_service.dart';
+import '../widgets/streak_milestone_dialog.dart';
 import '../src/services/vo2_max_service.dart';
 import '../src/services/reduce_transparency.dart';
 import '../src/services/health_service.dart';
@@ -272,6 +274,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     // Warms Circle's data so the tab opens filled; launch doesn't wait.
     unawaited(CircleProfileService.preload());
     _achievementMonitor = AchievementMonitor.start();
+    unawaited(_checkOpenStreak());
     ReduceTransparency.start();
     if (startInChat) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openChat());
@@ -283,6 +286,41 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _finishLaunch());
     AppTour.replayRequested.addListener(_replayTour);
+  }
+
+  bool _streakPending = false;
+
+  /// Counts today's open and, on a milestone, shows its popup once the
+  /// screen is free: after the launch splash, tours, chat and any start-up
+  /// sheet (the morning check-in, What's New) are out of the way.
+  Future<void> _checkOpenStreak() async {
+    if (_streakPending) return;
+    _streakPending = true;
+    try {
+      final days = await OpenStreakService.recordOpen();
+      if (days == null) return;
+      // Give the morning check-in its turn first; it only asks once a day.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      // ponytail: polls once a second for two minutes; a missed milestone
+      // shows on the next open instead.
+      for (var i = 0; i < 120; i++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (!mounted) return;
+        final free =
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed &&
+            !_startupSplashMounted &&
+            _tourScreen == null &&
+            !_chatOpen &&
+            !Navigator.of(context, rootNavigator: true).canPop();
+        if (!free) continue;
+        unawaited(OpenStreakService.markCelebrated(days));
+        await showStreakMilestone(context, days);
+        return;
+      }
+    } finally {
+      _streakPending = false;
+    }
   }
 
   Future<void> _replayTour() async {
@@ -460,6 +498,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     if (state == AppLifecycleState.resumed) {
       _refreshTodayFromHealth();
       _achievementMonitor?.scheduleNow();
+      unawaited(_checkOpenStreak());
       unawaited(DayRecordService.syncOnOpen());
       unawaited(EventInviteService.syncCopies());
     }
