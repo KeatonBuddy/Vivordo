@@ -26,8 +26,12 @@ const {
 } = require("./whoop_reconciliation");
 const {
   mergeWhoopSteps,
+  midnightMark,
+  nextMidnight,
+  stepsWithoutWhoop,
   whoopCycleSteps,
   whoopStepsAuthorized,
+  whoopStepsGaps,
 } = require("./whoop_steps");
 const {
   activityGoalsFromUserData,
@@ -2155,9 +2159,122 @@ exports.whoopOAuthCallback = onRequest(
 // requests per app.
 const _WHOOP_STEPS_INTERVAL_MS = 10 * 60 * 1000;
 
+// How long after a midnight its WHOOP step mark still means midnight.
+const _WHOOP_MARK_LATE_MS = 2 * 60 * 60 * 1000;
+
 /**
- * Saves WHOOP's step count (each cycle's, filed under the day it starts)
- * next to Apple Health's; the day's steps are the larger.
+ * The WHOOP cycle that started last.
+ * @param {object[]} cycles WHOOP cycle records.
+ * @return {?object}
+ */
+function latestCycle(cycles) {
+  return (cycles || []).reduce((latest, cycle) =>
+    !latest || Date.parse(cycle?.start) > Date.parse(latest.start) ?
+      cycle : latest, null);
+}
+
+/**
+ * Writes WHOOP's steps per day (whoop_steps.js) next to Apple Health's,
+ * and takes them off days a cycle has moved away from.
+ * @param {string} uid Account ID.
+ * @param {object[]} cycles WHOOP cycle records.
+ * @param {?object} marks Midnight marks, by cycle id.
+ * @return {Promise<number>} Days with WHOOP steps.
+ */
+async function saveWhoopSteps(uid, cycles, marks) {
+  const firestore = admin.firestore();
+  const metrics = firestore.collection("users").doc(uid)
+      .collection("metrics_daily");
+  const byDay = whoopCycleSteps(cycles, Date.now(), marks || {});
+  for (const [day, whoopSum] of Object.entries(byDay)) {
+    const reference = metrics.doc(day);
+    await firestore.runTransaction(async (transaction) => {
+      const existing = (await transaction.get(reference)).data()?.steps;
+      if (existing?.whoopSum === whoopSum) return;
+      transaction.set(reference, {
+        steps: {
+          ...mergeWhoopSteps(existing, whoopSum),
+          whoopSyncedAt: FieldValue.serverTimestamp(),
+        },
+        date: day,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, {merge: true});
+    });
+  }
+  for (const day of whoopStepsGaps(cycles, byDay)) {
+    const reference = metrics.doc(day);
+    await firestore.runTransaction(async (transaction) => {
+      const existing = (await transaction.get(reference)).data()?.steps;
+      if (existing?.whoopSum === undefined) return;
+      // update, not a merge: the whole steps map is replaced, so
+      // WHOOP's count goes with it.
+      transaction.update(reference, {
+        steps: stepsWithoutWhoop(existing) ?? FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    });
+  }
+  return Object.keys(byDay).length;
+}
+
+// Every 15 minutes: WHOOP's running step count as each WHOOP user's local
+// midnight passes, so a cycle splits into calendar days (whoop_steps.js),
+// and the day that ended gets its final count with the app closed.
+exports.snapshotWhoopSteps = onSchedule({
+  schedule: "*/15 * * * *",
+  timeZone: "UTC",
+  secrets: _WHOOP_SECRETS,
+  timeoutSeconds: 540,
+}, async () => {
+  const firestore = admin.firestore();
+  const now = Date.now();
+  const due = await firestore.collection("whoop_credentials")
+      .where("stepsMidnightAt", "<=", Timestamp.fromMillis(now)).get();
+  let marked = 0;
+  for (const document of due.docs) {
+    const data = document.data();
+    const midnight = data.stepsMidnightAt.toMillis();
+    try {
+      if (!whoopStepsAuthorized(data.scope)) {
+        await document.ref.update({stepsMidnightAt: FieldValue.delete()});
+        continue;
+      }
+      // Too late to mean midnight (WHOOP was down): wait for the next one.
+      const cycles = now - midnight > _WHOOP_MARK_LATE_MS ? [] :
+        await whoopCollection(document.id, "/v2/cycle",
+            new Date(now - 3 * 86400000), new Date(now));
+      const mark = cycles.map((cycle) => midnightMark(cycle, midnight))
+          .find(Boolean);
+      const marks = {...(data.stepMarks || {})};
+      if (mark) marks[mark.id] = {...marks[mark.id], [mark.day]: mark.count};
+      // Cycles over 40 days old are past any sync's reach.
+      const oldest = new Date(now - 40 * 86400000).toISOString().slice(0, 10);
+      for (const [id, days] of Object.entries(marks)) {
+        if (Object.keys(days).every((day) => day < oldest)) delete marks[id];
+      }
+      const offset = latestCycle(cycles)?.timezone_offset ??
+        data.stepsTimezoneOffset;
+      await document.ref.update({
+        stepMarks: marks,
+        stepsMidnightAt: Timestamp.fromMillis(nextMidnight(now, offset)),
+        ...(offset ? {stepsTimezoneOffset: offset} : {}),
+      });
+      if (mark) {
+        await saveWhoopSteps(document.id, cycles, marks);
+        marked++;
+      }
+    } catch (error) {
+      // Left due, so the next run tries again.
+      console.warn("[WHOOP] midnight steps mark failed", document.id,
+          error?.message);
+    }
+  }
+  if (due.size) console.log("WHOOP midnight steps", {due: due.size, marked});
+});
+
+/**
+ * Saves WHOOP's step count (each cycle's, filed by day as whoop_steps.js
+ * says) next to Apple Health's; the day's steps are the larger.
  * Today's cycle is "steps so far", so this runs through the day (on app
  * open, at most every 10 minutes), apart from the sleep schedule.
  */
@@ -2173,6 +2290,7 @@ exports.syncWhoopSteps = onCall(
       const credentials = firestore.collection("whoop_credentials").doc(uid);
       const userReference = firestore.collection("users").doc(uid);
 
+      let stored = {};
       const due = await firestore.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(credentials);
         if (!snapshot.exists) {
@@ -2182,6 +2300,7 @@ exports.syncWhoopSteps = onCall(
           );
         }
         const data = snapshot.data() || {};
+        stored = data;
         if (!whoopStepsAuthorized(data.scope)) return "permission_required";
         const last = data.stepsSyncedAt?.toMillis?.() || 0;
         if (!force && Date.now() - last < _WHOOP_STEPS_INTERVAL_MS) {
@@ -2212,25 +2331,20 @@ exports.syncWhoopSteps = onCall(
         console.error("[WHOOP] steps sync failed", error);
         throw new HttpsError("unavailable", "WHOOP steps could not be synced.");
       }
-      const byDay = whoopCycleSteps(cycles);
-      const metrics = userReference.collection("metrics_daily");
-      for (const [day, whoopSum] of Object.entries(byDay)) {
-        const reference = metrics.doc(day);
-        await firestore.runTransaction(async (transaction) => {
-          const existing = (await transaction.get(reference)).data()?.steps;
-          if (existing?.whoopSum === whoopSum) return;
-          transaction.set(reference, {
-            steps: {
-              ...mergeWhoopSteps(existing, whoopSum),
-              whoopSyncedAt: FieldValue.serverTimestamp(),
-            },
-            date: day,
-            updatedAt: FieldValue.serverTimestamp(),
-          }, {merge: true});
-        });
+      const days = await saveWhoopSteps(uid, cycles, stored.stepMarks);
+      // Starts the midnight marks (snapshotWhoopSteps keeps them going),
+      // or restarts them if they stopped.
+      const midnightAt = stored.stepsMidnightAt?.toMillis?.();
+      const offset = latestCycle(cycles)?.timezone_offset;
+      if (offset && !(Date.now() - midnightAt <= _WHOOP_MARK_LATE_MS)) {
+        await credentials.set({
+          stepsMidnightAt: Timestamp.fromMillis(
+              nextMidnight(Date.now(), offset)),
+          stepsTimezoneOffset: offset,
+        }, {merge: true});
       }
       await userReference.set({whoopStepsAuthorized: true}, {merge: true});
-      return {steps: "synced", days: Object.keys(byDay).length};
+      return {steps: "synced", days};
     },
 );
 
