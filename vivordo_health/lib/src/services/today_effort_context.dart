@@ -9,11 +9,13 @@ import '../utils/day_key.dart';
 /// What today's Effort so far needs besides the calendar and priorities:
 /// the day's in-app workouts and the usual active calories that extra
 /// activity is measured against (the server's `effort.usualCalories`), and
-/// your usual steps by each hour (`effort.usualStepsByHour`).
+/// your usual steps by each hour (`effort.usualStepsByHour`), and what heart
+/// rate made of today's finished events (`effort.heartFactors`).
 typedef TodayEffortContext = ({
   List<({DateTime start, DateTime end, double intensity})> workouts,
   double? usualCalories,
   List<Object?>? usualStepsByHour,
+  List<HeartFactor> heartFactors,
 });
 
 // ponytail: Home's Your Day card reads the same two things in its own
@@ -24,6 +26,7 @@ Future<TodayEffortContext> loadTodayEffortContext(DateTime day) async {
     workouts: <({DateTime start, DateTime end, double intensity})>[],
     usualCalories: null,
     usualStepsByHour: null,
+    heartFactors: <HeartFactor>[],
   );
   final uid = FirebaseAuth.instance.currentUser?.uid;
   if (uid == null) return none;
@@ -94,6 +97,14 @@ Future<TodayEffortContext> loadTodayEffortContext(DateTime day) async {
           .map((d) => (d.data()['effort'] as Map?)?['usualStepsByHour'])
           .whereType<List>()
           .firstOrNull,
+      // Today's only: they're about today's events.
+      heartFactors: heartFactorsFrom(
+        (scores.docs
+                .where((d) => d.id == localDayKey(dayStart))
+                .firstOrNull
+                ?.data()['effort']
+            as Map?)?['heartFactors'],
+      ),
     );
   } catch (error) {
     debugPrint('Today\'s effort context unavailable: $error');

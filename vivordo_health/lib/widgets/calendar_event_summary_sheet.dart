@@ -80,12 +80,37 @@ class CalendarEventSummaryData {
 
 /// Where the sheet gets its data; tests pass their own.
 class EventSummarySources {
-  const EventSummarySources({this.score, this.reaction, this.patterns});
+  const EventSummarySources({
+    this.score,
+    this.reaction,
+    this.patterns,
+    this.heartFactor,
+  });
 
   final Future<CognitiveLoadScore?> Function(CalendarCognitiveEvent event)?
   score;
   final Future<BodyReaction?> Function(DateTime start, DateTime end)? reaction;
   final Future<MeetingPatterns> Function()? patterns;
+  final Future<HeartFactor?> Function(DateTime start, DateTime end)?
+  heartFactor;
+}
+
+/// What the server's Effort made of the event's heart rate
+/// (`scores_daily/{day}.effort.heartFactors`), once it has.
+Future<HeartFactor?> loadEventHeartFactor(DateTime start, DateTime end) async {
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null) return null;
+  final doc = await FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .collection('scores_daily')
+      .doc(localDayKey(start))
+      .get();
+  return heartFactorFor(
+    start,
+    end,
+    heartFactorsFrom((doc.data()?['effort'] as Map?)?['heartFactors']),
+  );
 }
 
 Future<CalendarEventSummaryAction?> showCalendarEventSummarySheet(
@@ -161,6 +186,7 @@ class _CalendarEventSummarySheetState
   bool _changingType = false;
   BodyReaction? _reaction;
   bool _loadingReaction = false;
+  HeartFactor? _heartFactor;
   MeetingPatterns _patterns = MeetingPatterns.empty;
 
   CalendarEventSummaryData get _event => widget.event;
@@ -178,12 +204,22 @@ class _CalendarEventSummarySheetState
     _reaction = _event.reaction;
     final typeEvent = _event.typeEvent;
     if (typeEvent != null) _loadScore(typeEvent);
-    if (_reaction == null &&
-        _hasHeartRate &&
-        !DateTime.now().isBefore(_event.end)) {
-      _loadReaction();
-    }
+    final over = !DateTime.now().isBefore(_event.end);
+    if (_reaction == null && _hasHeartRate && over) _loadReaction();
+    if (_hasHeartRate && over) _loadHeartFactor();
     _loadPatterns();
+  }
+
+  Future<void> _loadHeartFactor() async {
+    try {
+      final factor = await (widget.sources.heartFactor ?? loadEventHeartFactor)(
+        _event.start,
+        _event.end,
+      );
+      if (mounted) setState(() => _heartFactor = factor);
+    } catch (error) {
+      debugPrint('Event heart factor unavailable: $error');
+    }
   }
 
   Future<void> _loadScore(CalendarCognitiveEvent event) async {
@@ -299,6 +335,17 @@ class _CalendarEventSummarySheetState
     final points = typeEvent == null || score == null
         ? null
         : eventPoints(typeEvent, score);
+    // What it took once heart rate is counted (as the server counts it).
+    final heart = ended ? _heartFactor : null;
+    final took = typeEvent == null || score == null || heart?.factor == null
+        ? null
+        : eventPoints(
+            typeEvent,
+            withHeartFactors(
+              [(event: typeEvent, score: score, done: false, open: false)],
+              [heart!],
+            ).first.score,
+          );
     final reaction = _reaction;
     final trends = _trends;
 
@@ -443,7 +490,9 @@ class _CalendarEventSummarySheetState
                             _SummaryDetailRow(
                               icon: CupertinoIcons.bolt_fill,
                               label: started ? 'Effort' : 'Demand',
-                              value: _pointsLabel(points, ended),
+                              value: took != null
+                                  ? 'Took ${took < 1 ? 'under 1' : took.round()}'
+                                  : _pointsLabel(points, ended),
                               showDivider: false,
                             ),
                         ],
@@ -461,6 +510,17 @@ class _CalendarEventSummarySheetState
                             height: 1.35,
                           ),
                         ),
+                      ),
+                    ],
+                    if (heart != null &&
+                        points != null &&
+                        points > 0 &&
+                        heart.reason != 'exercise') ...[
+                      const SizedBox(height: 12),
+                      _HeartEffortNote(
+                        factor: heart,
+                        planned: points,
+                        took: took,
                       ),
                     ],
                     if (_hasHeartRate) ...[
@@ -1242,6 +1302,87 @@ class _SummaryDetailRow extends StatelessWidget {
         onTap == null ? row : InkWell(onTap: busy ? null : onTap, child: row),
         if (showDivider) Divider(height: 1, color: colors.border),
       ],
+    );
+  }
+}
+
+/// Why a finished event counts what it does: more or less than planned by
+/// its heart rate, or as planned and why.
+class _HeartEffortNote extends StatelessWidget {
+  const _HeartEffortNote({
+    required this.factor,
+    required this.planned,
+    required this.took,
+  });
+
+  final HeartFactor factor;
+  final double planned;
+  final double? took;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vivordoColors;
+    final change = took == null ? 0 : took!.round() - planned.round();
+    final why = switch (factor.reason) {
+      'up' when factor.readings >= factor.minutes / 2 =>
+        'Your heart rate ran above your usual for ${factor.above} of '
+            '${factor.minutes} min.',
+      'up' =>
+        '${factor.above} of ${factor.readings} heart rate readings were '
+            'above your usual.',
+      'calm' => 'Your heart rate stayed calmer than usual.',
+      'usual' => 'Your heart rate stayed around your usual.',
+      'no-usual' =>
+        'Not enough heart rate history yet to compare it with, so it '
+            'counts as planned.',
+      _ => 'No heart rate for most of it, so it counts as planned.',
+    };
+    final accent = change > 0
+        ? const Color(0xFFE0703A)
+        : change < 0
+        ? const Color(0xFF2FA36B)
+        : colors.textSecondary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(CupertinoIcons.heart_fill, size: 18, color: accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  change > 0
+                      ? 'Took $change more than planned'
+                      : change < 0
+                      ? 'Took ${-change} less than planned'
+                      : 'Counted as planned · ${planned.round()}',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  change == 0 ? why : 'Planned ${planned.round()} · $why',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

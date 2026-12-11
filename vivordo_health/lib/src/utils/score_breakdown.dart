@@ -351,7 +351,8 @@ String _when(EffortItem item) {
 /// Effort so far: what each item took (each on its own), ticked-off
 /// untimed priorities, what back-to-backs added, and activity
 /// ([physical], already worked out by [physicalSoFar]). The rows add up to
-/// [total].
+/// [total]. Finished events count what their [heartFactors] say they
+/// took; [items] are as planned, so a row can say what heart rate added.
 ({List<BreakdownRow> mental, double physical, double total}) effortBreakdown({
   required DateTime now,
   required DateTime from,
@@ -360,6 +361,7 @@ String _when(EffortItem item) {
   required List<EffortItem> items,
   required List<({DateTime doneAt, Object? effort})> untimedDone,
   required double physical,
+  List<HeartFactor> heartFactors = const [],
 }) {
   DayEffort day(
     List<EffortItem> only,
@@ -372,19 +374,27 @@ String _when(EffortItem item) {
     items: only,
     untimedDone: done,
   );
-  final mentalTotal = day(items, untimedDone).soFar;
+  final took = withHeartFactors(items, heartFactors);
+  final mentalTotal = day(took, untimedDone).soFar;
   final rows = <BreakdownRow>[];
   var counted = 0.0;
-  for (final item in items) {
+  for (final (i, item) in took.indexed) {
     final points = day([item], const []).soFar;
     if (points <= 0) continue;
     counted += points;
+    // What heart rate added or took off, once it's a whole point.
+    final change = identical(item, items[i])
+        ? 0
+        : points.round() - day([items[i]], const []).soFar.round();
     rows.add(
       BreakdownRow(
         item.event.title.isEmpty ? 'Untitled' : item.event.title,
         item.done && item.score.category == 'priority'
             ? 'Priority · ticked off'
-            : _when(item),
+            : change == 0
+            ? _when(item)
+            : '${_when(item)} · ${change > 0 ? '+' : '−'}${change.abs()} '
+                  'heart rate',
         points: points,
         chip: _chip(item.score.category),
         item: item,

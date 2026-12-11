@@ -2017,7 +2017,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       from: from,
       until: until,
       wrapUp: today.add(Duration(minutes: effortContext.wrapUpMinutes)),
-      items: items,
+      items: withHeartFactors(items, effortContext.heartFactors),
       untimedDone: untimedDone,
       workouts: effortContext.workouts,
     );
@@ -2123,6 +2123,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           items: items,
           untimedDone: untimedDone,
           physical: physical,
+          heartFactors: effortContext.heartFactors,
         ).mental,
         if (physical > 0)
           BreakdownRow('Workouts and exercise', 'Activity', points: physical),
@@ -2159,6 +2160,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         items: items,
         untimedDone: untimedDone,
         physical: physical,
+        heartFactors: effortContext.heartFactors,
       );
       final mental = result.total - physical;
       showScoreBreakdown(
@@ -2894,6 +2896,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 .map((d) => (d?['effort'] as Map?)?['usualStepsByHour'])
                 .whereType<List>()
                 .firstOrNull,
+        heartFactors: heartFactorsFrom(
+          (todayScores.data()?['effort'] as Map?)?['heartFactors'],
+        ),
       );
     } catch (error) {
       debugPrint('Home Effort context failed: $error');
@@ -3884,6 +3889,7 @@ class _EffortContext {
     this.pastByHour = const {},
     this.usualCalories,
     this.usualStepsByHour,
+    this.heartFactors = const [],
     this.sleepNeedHours,
     this.sleepSchedule,
   });
@@ -3904,6 +3910,10 @@ class _EffortContext {
 
   /// The server's usual steps by each hour (`effort.usualStepsByHour`).
   final List<Object?>? usualStepsByHour;
+
+  /// What heart rate made of today's finished events
+  /// (`effort.heartFactors`).
+  final List<HeartFactor> heartFactors;
 }
 
 class _ScheduleEvent {

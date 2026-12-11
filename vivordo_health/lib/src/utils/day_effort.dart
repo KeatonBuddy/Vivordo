@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
+
 import '../services/calendar_cognitive_load_service.dart';
 import '../services/hourly_calendar_load.dart';
 import 'day_wrap_up.dart';
@@ -582,4 +584,77 @@ double eventPoints(
     wrapUp: day.add(Duration(minutes: wrapUpMinutes)),
     items: [(event: event, score: score, done: false, open: false)],
   ).demand;
+}
+
+/// What heart rate made of a finished event (the server's
+/// `effort.heartFactors`, functions/heart_effort.js): its rating × [factor],
+/// or as planned when [factor] is null. [reason]: up, calm, usual, thin
+/// (too few readings), no-usual, exercise. [above] of [readings] readings
+/// ran above your usual; [minutes] is the event's length.
+typedef HeartFactor = ({
+  DateTime start,
+  DateTime end,
+  double? factor,
+  String reason,
+  int above,
+  int readings,
+  int minutes,
+});
+
+/// Reads `effort.heartFactors`; skips anything malformed.
+List<HeartFactor> heartFactorsFrom(Object? raw) => [
+  if (raw is List)
+    for (final h in raw)
+      if (h case {
+        'start': final num start,
+        'end': final num end,
+        'reason': final String reason,
+      })
+        (
+          start: DateTime.fromMillisecondsSinceEpoch(start.toInt()),
+          end: DateTime.fromMillisecondsSinceEpoch(end.toInt()),
+          factor: (h['factor'] as num?)?.toDouble(),
+          reason: reason,
+          above: (h['above'] as num?)?.toInt() ?? 0,
+          readings: (h['readings'] as num?)?.toInt() ?? 0,
+          minutes: (h['minutes'] as num?)?.toInt() ?? 0,
+        ),
+];
+
+/// The factor stored for the event at [start]–[end], if any.
+HeartFactor? heartFactorFor(
+  DateTime start,
+  DateTime end,
+  List<HeartFactor> factors,
+) => factors.firstWhereOrNull((h) => h.start == start && h.end == end);
+
+/// [items] with each finished event's rating × its heart rate factor, as
+/// the server counts it (unknown events from 30; rounded, at most 100).
+/// Priorities and events without a factor are unchanged.
+List<EffortItem> withHeartFactors(
+  List<EffortItem> items,
+  List<HeartFactor> factors,
+) {
+  if (factors.isEmpty) return items;
+  return [
+    for (final item in items)
+      if (heartFactorFor(item.event.start, item.event.end, factors)?.factor
+          case final factor? when item.score.category != 'priority')
+        (
+          event: item.event,
+          score: CognitiveLoadScore(
+            eventId: item.score.eventId,
+            score: math.min(100, (_rated(item.score).score * factor).round()),
+            category: item.score.isKnown ? item.score.category : 'estimate',
+            reason: item.score.reason,
+            usedAi: item.score.usedAi,
+            confidence: item.score.isKnown ? item.score.confidence : 0.3,
+            chosen: item.score.chosen,
+          ),
+          done: item.done,
+          open: item.open,
+        )
+      else
+        item,
+  ];
 }

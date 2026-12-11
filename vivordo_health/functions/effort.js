@@ -260,12 +260,15 @@ function physicalLoad({workouts = [], healthMinutes = null,
  *   clock hour (24 values).
  * @param {number[]|null} input.stepsByHour Steps per local clock hour.
  * @param {number[]|null} input.usualSteps usualStepsByHour.
+ * @param {object[]} input.heartFactors Finished events' heart rate factors
+ *   (heart_effort.js): an event's rating × its factor.
  * @param {number} input.asOf Now (ms): events count only once they happen.
  * @return {object|null} The Effort record, or null without a day record.
  */
 function computeEffort({record, workouts = [], healthMinutes = null,
   activeCalories = null, usualCalories = null, healthMinutesByHour = null,
-  caloriesByHour = null, stepsByHour = null, usualSteps = null, asOf}) {
+  caloriesByHour = null, stepsByHour = null, usualSteps = null,
+  heartFactors = [], asOf}) {
   const dayStart = ms(record?.dayStart);
   const dayEnd = ms(record?.dayEnd);
   if (dayStart === null || dayEnd === null) return null;
@@ -278,8 +281,13 @@ function computeEffort({record, workouts = [], healthMinutes = null,
     const start = ms(e.start);
     const end = ms(e.end);
     if (start === null || end === null) return;
+    const factor = heartFactors.find((h) => h.start === start &&
+      h.end === end)?.factor;
+    const rating = finite(e.rating) ? e.rating : null;
     items.push({id: `e${i}`, start, end,
-      rating: finite(e.rating) ? e.rating : null});
+      // Rounded, as the phone's whole-number ratings are.
+      rating: finite(factor) ? Math.min(100,
+          Math.round((rating ?? UNKNOWN_RATING) * factor)) : rating});
   });
   let untimedPoints = 0;
   const untimedAt = []; // [time, points] for the hour-by-hour totals
@@ -392,6 +400,9 @@ function computeEffort({record, workouts = [], healthMinutes = null,
     usualCalories: finite(usualCalories) ? Math.round(usualCalories) : null,
     // For the app's live steps: your usual running total by each hour.
     usualStepsByHour: validHours(usualSteps) ? usualSteps : null,
+    // What heart rate made of each finished event, for the phone.
+    heartFactors: heartFactors.map((h) => ({...h,
+      factor: finite(h.factor) ? Math.round(h.factor * 100) / 100 : null})),
     version: VERSION,
     busyMinutes: Math.round(totals.busy),
     afterHoursMinutes: Math.round(totals.after),
@@ -445,6 +456,21 @@ async function effortFor(db, uid, day, now = new Date()) {
     const pastCalories = metrics.docs.filter((d) => d.id < day)
         .map((d) => d.data().active_calories?.sum)
         .filter((v) => finite(v) && v > 0);
+    const {heartFactors, loadHeartReadings} = require("./heart_effort");
+    const kept = (await user.collection("scores_daily").doc(day).get())
+        .get("effort.heartFactors");
+    const hearts = await heartFactors({
+      events: Array.isArray(record.events) ? record.events : [],
+      dayStart,
+      asOf: now.getTime(),
+      kept: Array.isArray(kept) ? kept : [],
+      workouts: workoutsSnap.docs.map((d) => {
+        const start = ms(d.get("startedAt"));
+        const minutes = d.get("durationMinutes");
+        return {start, end: start + (finite(minutes) ? minutes : 0) * MINUTE};
+      }),
+      readings: () => loadHeartReadings(user, day, dayStart),
+    });
     effort = computeEffort({
       record,
       workouts: workoutsSnap.docs.map((d) => ({
@@ -464,6 +490,7 @@ async function effortFor(db, uid, day, now = new Date()) {
       usualSteps: usualStepsByHour(metrics.docs.filter((d) => d.id < day)
           .map((d) => d.data().steps?.byHour ?? null)),
       usualCalories: pastCalories.length >= 7 ? median(pastCalories) : null,
+      heartFactors: hearts,
       asOf: now.getTime(),
     });
   }

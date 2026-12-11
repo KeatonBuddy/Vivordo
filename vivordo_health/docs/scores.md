@@ -201,6 +201,32 @@ sign-in.
 Priorities whose slot passed unfinished add no Effort. They are counted
 as `unfinishedPriorities` for burnout.
 
+**Heart rate during events** (2026-12-10): a finished event's rating ×
+a factor from your heart rate during it against your usual around that
+time of day (the event sheet's usual: readings an hour either side on the
+14 earlier days, top tenth dropped, from 20 readings over 3 days).
+- Up to **+50%** for readings well above usual (10+ bpm over its top) and
+  **+25%** for readings just above it, by their share of the event's
+  readings, once more than a fifth are above. 1.5 at most.
+- **−20%** when it stayed clearly calmer than usual (the sheet's "calm").
+- **As planned** when there are fewer than 4 readings, or they cover less
+  than half of it (a band taken off partway), or there's no usual yet.
+  A WHOOP's minute-by-minute readings and a watch's one every 10–12
+  minutes both qualify when they span the event.
+- **Never for exercise:** events whose title looks like a workout (the
+  phone sends `exercise: true` in the day record, never the title) and
+  events overlapping an in-app workout.
+Rounded to a whole rating, at most 100; unknown events start from 30.
+Stored per finished event as `effort.heartFactors` ({start, end, factor,
+reason, above, readings, minutes, settled}); one is settled two hours
+after the event ends and reused from then on, so heart rate history is
+only read while an event still needs one. My Day and Home scale today's
+finished events by the same factors (`withHeartFactors`), the breakdowns
+say "+3 heart rate", and the event sheet says "Took 10" and why.
+Implemented in `functions/heart_effort.js`. A factor appears at the next
+Effort recalculation after the readings sync (day record, Health activity
+or workout changes; heart-rate writes alone don't trigger it).
+
 **Physical:** first source that has data (v1; heart-rate zones aren't
 stored, so they're a later upgrade):
 1. Exercise: in-app workouts' minutes × intensity by type (light 0.1 for
@@ -615,8 +641,11 @@ Effort each day took, where today's went and what's booked.
   above your usual ÷ 50; or steps above your usual by now, 2 per 1,000
   (§3). Capped at 25.
 
-What doesn't lower it: heart rate, HRV, stress or how you feel during the
-day (the body counts once, in the morning number; a stress drain and
+Finished events count what their heart rate says they took (§3), from
+−20% to +50% of their planned points.
+
+What doesn't lower it: heart rate outside events, HRV, stress or how you
+feel during the day (the body counts once, in the morning number; a stress drain and
 recharge from rest are left until they can be checked against the next
 morning's Capacity), and anything still booked, which lowers "by tonight"
 until it happens. Apart from unticking, it never goes up during the day.

@@ -212,6 +212,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a finished event counts what its heart rate says it took', (
+    tester,
+  ) async {
+    final start = DateTime(2026, 9, 3, 14);
+    final end = start.add(const Duration(hours: 1));
+    final typeEvent = CalendarCognitiveEvent(
+      id: 'e',
+      title: 'Quarterly review',
+      start: start,
+      end: end,
+    );
+    final stakes = score('high-consequence', 70);
+    Future<void> openWith(HeartFactor? factor) => open(
+      tester,
+      CalendarEventSummaryData(
+        title: 'Quarterly review',
+        start: start,
+        end: end,
+        isAllDay: false,
+        isRecurring: false,
+        color: Colors.blue,
+        calendarName: 'Google Calendar',
+        canEdit: true,
+        typeEvent: typeEvent,
+      ),
+      sources: EventSummarySources(
+        score: (_) async => stakes,
+        reaction: (_, _) async => null,
+        patterns: () async => MeetingPatterns.empty,
+        heartFactor: (_, _) async => factor,
+      ),
+    );
+    final planned = eventPoints(typeEvent, stakes);
+    await openWith((
+      start: start,
+      end: end,
+      factor: 1.5,
+      reason: 'up',
+      above: 52,
+      readings: 60,
+      minutes: 60,
+    ));
+    final took = eventPoints(typeEvent, score('high-consequence', 100));
+    expect(find.text('Took ${took.round()}'), findsOneWidget);
+    expect(
+      find.text('Took ${took.round() - planned.round()} more than planned'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Planned ${planned.round()} · Your heart rate ran above your usual '
+        'for 52 of 60 min.',
+      ),
+      findsOneWidget,
+    );
+
+    // A fresh app, so the first sheet isn't still on top.
+    await tester.pumpWidget(const SizedBox());
+    await openWith((
+      start: start,
+      end: end,
+      factor: null,
+      reason: 'thin',
+      above: 0,
+      readings: 9,
+      minutes: 60,
+    ));
+    expect(find.text('Added ${planned.round()}'), findsOneWidget);
+    expect(
+      find.text('No heart rate for most of it, so it counts as planned.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an upcoming event says when its heart rate shows', (
     tester,
   ) async {

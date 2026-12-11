@@ -10,7 +10,9 @@
 //        "screens": [{"name": file name, "screen": one of _screens, ...}]}
 // event_sheet takes: title, start (ISO, local), minutes, category and load
 // (the event type and its points), repeats, calendar, scroll (points), and
-// for the heart-rate card: usual [low, high, median] with lift or bpm [...].
+// for the heart-rate card: usual [low, high, median] with lift or bpm [...],
+// and heart {factor, reason, above, readings}: what the server's Effort made
+// of its heart rate (functions/heart_effort.js).
 // calendar_day takes: day (ISO date), events [{title, start "HH:mm", minutes}],
 // scroll. daily_brief takes: morning, spent, booked, now "HH:mm", events,
 // priorities, fix {title, saves}, and optionally headline, summary, footer.
@@ -157,6 +159,18 @@ Future<void> _eventSheet(WidgetTester tester, Spec s) async {
                 ),
                 reaction: (_, _) async => null,
                 patterns: () async => MeetingPatterns.empty,
+                heartFactor: (_, _) async => switch (s['heart']) {
+                  final Map h => (
+                    start: start,
+                    end: end,
+                    factor: (h['factor'] as num?)?.toDouble(),
+                    reason: h['reason'] as String,
+                    above: h['above'] as int? ?? 0,
+                    readings: h['readings'] as int? ?? minutes,
+                    minutes: minutes,
+                  ),
+                  _ => null,
+                },
               ),
             ),
           ),

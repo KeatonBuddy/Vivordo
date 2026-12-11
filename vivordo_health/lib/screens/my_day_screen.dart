@@ -709,7 +709,10 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       from: today,
       until: today.add(const Duration(days: 1)),
       wrapUp: today.add(Duration(minutes: _wrapUpMinutes)),
-      items: _effortItems(today, events, priorities),
+      items: withHeartFactors(
+        _effortItems(today, events, priorities),
+        _effortContext?.heartFactors ?? const [],
+      ),
       untimedDone: _untimedDone(today, priorities),
       workouts: _effortContext?.workouts ?? const [],
     );
@@ -2265,6 +2268,7 @@ class _MyDayScreenState extends State<MyDayScreen> with WidgetsBindingObserver {
       items: items,
       untimedDone: _untimedDone(today, priorities),
       physical: physical,
+      heartFactors: _effortContext?.heartFactors ?? const [],
     );
     final ahead = demandBreakdown(
       now: now,

@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 
+import '../utils/body_reaction.dart';
 import '../utils/day_effort.dart';
 import '../utils/day_key.dart';
 import '../utils/day_wrap_up.dart';
@@ -76,6 +77,9 @@ Map<String, Object?> buildDayRecord({
           'end': Timestamp.fromDate(e.event.end),
           'rating': e.score.isKnown ? e.score.score : null,
           'confidence': e.score.isKnown ? e.score.confidence : 0,
+          // Heart rate doesn't change what a workout took (the title stays
+          // on the phone).
+          if (looksLikeExercise(e.event.title)) 'exercise': true,
         },
     ],
     'priorities': [

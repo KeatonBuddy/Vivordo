@@ -186,6 +186,61 @@ void main() {
     expect(sum, closeTo(result.total, 1e-9));
   });
 
+  test('heart rate scales a finished event and says by how much', () {
+    HeartFactor factor(DateTime start, DateTime end, double? f) => (
+      start: start,
+      end: end,
+      factor: f,
+      reason: 'up',
+      above: 60,
+      readings: 60,
+      minutes: 60,
+    );
+    final items = [
+      item('Review', at(11), at(12), 50, 'high-consequence'),
+      item('Sync', at(13), at(14), 40, 'collaboration'),
+    ];
+    final plain = effortBreakdown(
+      now: at(15),
+      from: at(0),
+      until: at(24),
+      wrapUp: at(17),
+      items: items,
+      untimedDone: const [],
+      physical: 0,
+    );
+    final hot = effortBreakdown(
+      now: at(15),
+      from: at(0),
+      until: at(24),
+      wrapUp: at(17),
+      items: items,
+      untimedDone: const [],
+      physical: 0,
+      heartFactors: [factor(at(11), at(12), 1.5), factor(at(13), at(14), null)],
+    );
+    expect(plain.mental.first.points, closeTo(5, 1e-9));
+    expect(hot.mental.first.points, closeTo(7.5, 1e-9));
+    expect(hot.mental.first.detail, endsWith(' · +3 heart rate'));
+    expect(
+      hot.mental[1].detail,
+      isNot(contains('heart rate')),
+      reason: 'no factor: as planned',
+    );
+    expect(hot.total, closeTo(plain.total + 2.5, 1e-9));
+    // The same as the live Effort the screens count.
+    expect(
+      buildDayEffort(
+        now: at(15),
+        from: at(0),
+        until: at(24),
+        wrapUp: at(17),
+        items: withHeartFactors(items, [factor(at(11), at(12), 1.5)]),
+      ).soFar,
+      closeTo(hot.total, 1e-9),
+    );
+  });
+
   test("Effort's rows add up to Effort", () {
     final result = effortBreakdown(
       now: at(15),
