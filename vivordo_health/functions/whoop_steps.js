@@ -3,10 +3,13 @@
 const {whoopDateKey} = require("./whoop_reconciliation");
 
 // WHOOP steps (the `step_count` on each cycle, from 2026-09-23). A cycle
-// runs from waking to the next waking, so it is filed under the day it
-// starts. A day's steps are the larger of WHOOP's and Apple Health's: the
-// strap counts while the phone is put down, the phone while the strap is
-// charging, and WHOOP's live total leads Apple Health's once-a-day batch.
+// runs from falling asleep to the next time you fall asleep, so it covers
+// the day after a bedtime start: it is filed under the local day 12 hours
+// after it starts (bed at 11 PM or 1 AM, or waking at 7 AM, all land on
+// the day you were awake). A day's steps are the larger of WHOOP's and
+// Apple Health's: the strap counts while the phone is put down, the phone
+// while the strap is charging, and WHOOP's live total leads Apple Health's
+// once-a-day batch.
 
 const WHOOP_STEPS_SCOPE = "read:cycles";
 
@@ -32,7 +35,12 @@ function whoopCycleSteps(cycles) {
     if (typeof count !== "number" || !Number.isFinite(count) || count < 0) {
       continue;
     }
-    const day = whoopDateKey(cycle.start, cycle.timezone_offset);
+    // ponytail: a 12-hour shift; a daytime sleep (night shift, long nap)
+    // that starts a cycle before noon files it a day early.
+    const start = Date.parse(cycle?.start);
+    const day = Number.isFinite(start) ? whoopDateKey(
+        new Date(start + 12 * 3600000).toISOString(), cycle.timezone_offset) :
+      null;
     if (!day) continue;
     steps[day] = (steps[day] || 0) + Math.round(count);
   }

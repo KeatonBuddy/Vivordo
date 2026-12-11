@@ -10,7 +10,7 @@ const {
 } = require("../whoop_steps");
 const {whoopDeletionPlan} = require("../whoop_deletion");
 
-test("cycles are filed under the local day they start", () => {
+test("a cycle that starts on waking stays on that day", () => {
   assert.deepEqual(whoopCycleSteps([
     // Woke 7:10 AM Nov 26 in Edmonton (UTC-7); ends the next morning.
     {start: "2026-11-26T14:10:00.000Z", end: "2026-11-27T14:30:00.000Z",
@@ -22,6 +22,17 @@ test("cycles are filed under the local day they start", () => {
     {start: "2026-11-25T14:00:00.000Z", timezone_offset: "-07:00",
       step_count: null},
   ]), {"2026-11-26": 9120, "2026-11-27": 2310});
+});
+
+test("a cycle that starts at bedtime counts for the day after", () => {
+  // Chicago (UTC-6). Asleep 11:40 PM Dec 9: Dec 10's steps, not Dec 9's.
+  // Asleep 12:30 AM Dec 11 (after midnight): still Dec 11.
+  assert.deepEqual(whoopCycleSteps([
+    {start: "2026-12-10T05:40:00.000Z", end: "2026-12-11T06:30:00.000Z",
+      timezone_offset: "-06:00", step_count: 18794},
+    {start: "2026-12-11T06:30:00.000Z", end: null,
+      timezone_offset: "-06:00", step_count: 400},
+  ]), {"2026-12-10": 18794, "2026-12-11": 400});
 });
 
 test("the day's steps are the larger of WHOOP and Apple Health", () => {
