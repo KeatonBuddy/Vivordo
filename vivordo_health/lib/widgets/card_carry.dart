@@ -28,7 +28,13 @@ enum CarryPart { card, icon, number }
 const _oldGone = .45;
 
 /// The last stretch, when the real card takes over from the travelling one.
-const _landing = Interval(.75, 1);
+const carryLanding = Interval(.75, 1);
+
+/// How far a card opening this screen has travelled (0 to 1), or null on a
+/// screen opened any other way. For parts that move as the card lands,
+/// such as a chart's bars rising to meet it.
+Animation<double>? carryProgressOf(BuildContext context) =>
+    context.dependOnInheritedWidgetOfExactType<_CarryScope>()?.animation;
 
 Rect? _rectOf(GlobalKey key) {
   final box = key.currentContext?.findRenderObject();
@@ -227,7 +233,7 @@ class _CarryHostState extends State<_CarryHost> with TickerProviderStateMixin {
       }
     });
     // Up to where the screen's own card takes over.
-    if (_known != null) _fly.animateTo(_landing.begin);
+    if (_known != null) _fly.animateTo(carryLanding.begin);
   }
 
   void _go() {
@@ -316,10 +322,19 @@ class _CarryScope extends InheritedWidget {
 /// card itself stays hidden until the travelling one arrives. Does nothing
 /// on a screen opened any other way.
 class CarryTarget extends StatelessWidget {
-  const CarryTarget(this.part, {super.key, required this.child});
+  const CarryTarget(
+    this.part, {
+    super.key,
+    required this.child,
+    this.fromNumber = false,
+  });
 
   final CarryPart part;
   final Widget child;
+
+  /// For a card whose number lands away from its top left (on a chart's
+  /// bar): the card is uncovered outward from the number instead.
+  final bool fromNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -332,24 +347,41 @@ class CarryTarget extends StatelessWidget {
       CarryPart.icon => KeyedSubtree(key: scope.keys.icon, child: child),
       CarryPart.number => KeyedSubtree(key: scope.keys.number, child: child),
       CarryPart.card => FadeTransition(
-        opacity: scope.animation.drive(CurveTween(curve: _landing)),
+        opacity: scope.animation.drive(CurveTween(curve: carryLanding)),
         child: AnimatedBuilder(
           animation: scope.written,
           child: KeyedSubtree(key: scope.keys.card, child: child),
           // Uncovered from the top left corner to the bottom right, the
-          // way the lines would be written.
+          // way the lines would be written, or outward from the number.
           builder: (context, card) {
-            final at =
-                Curves.easeOutCubic.transform(scope.written.value) * 1.35;
-            if (at >= 1.35) return card!;
+            final written = Curves.easeOutCubic.transform(scope.written.value);
+            if (written >= 1) return card!;
             return ShaderMask(
               blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: const [Colors.white, Colors.transparent],
-                stops: [(at - .35).clamp(0, 1), at.clamp(0, 1)],
-              ).createShader(bounds),
+              shaderCallback: (bounds) {
+                final at = written * 1.35;
+                final number = _rectOf(scope.keys.number);
+                final whole = _rectOf(scope.keys.card);
+                if (!fromNumber || number == null || whole == null) {
+                  return LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: const [Colors.white, Colors.transparent],
+                    stops: [(at - .35).clamp(0, 1), at.clamp(0, 1)],
+                  ).createShader(bounds);
+                }
+                // In shortest sides of the card: enough to reach any corner.
+                final radius = .02 + written * 1.7;
+                return RadialGradient(
+                  center: Alignment(
+                    (number.center.dx - whole.left) / whole.width * 2 - 1,
+                    (number.center.dy - whole.top) / whole.height * 2 - 1,
+                  ),
+                  radius: radius,
+                  colors: const [Colors.white, Colors.transparent],
+                  stops: [((radius - .35) / radius).clamp(0, 1), 1],
+                ).createShader(bounds);
+              },
               child: card,
             );
           },
@@ -498,7 +530,7 @@ class _CarryFlight extends StatelessWidget {
 
       return IgnorePointer(
         child: Opacity(
-          opacity: 1 - _landing.transform(value),
+          opacity: 1 - carryLanding.transform(value),
           child: Material(
             type: MaterialType.transparency,
             child: Stack(

@@ -15,6 +15,7 @@ import 'package:vivordo_health/src/services/activity_goals_service.dart';
 import 'package:vivordo_health/src/utils/metric_history.dart';
 import 'package:vivordo_health/theme/vivordo_theme.dart';
 import '../src/utils/chart_text.dart';
+import '../widgets/card_carry.dart';
 
 const _purple = Color(0xFF5B42F3);
 final _number = NumberFormat.decimalPattern();
@@ -745,7 +746,12 @@ class MetricBarChart extends StatefulWidget {
     this.fromLowest = false,
     this.selected,
     this.onSelected,
+    this.carried,
   });
+
+  /// The bar whose line takes the number of a card opening this screen
+  /// (see [CarryTarget]) while it is picked.
+  final int? carried;
 
   /// The bar a list or calendar beside the chart has picked, and word back
   /// when the chart picks one, so the two stay in step. Both optional.
@@ -845,52 +851,179 @@ class _MetricBarChartState extends State<MetricBarChart> {
     return _chart(context);
   }
 
-  Widget _chart(BuildContext context) => Semantics(
-    label: widget.summary,
-    child: ExcludeSemantics(
-      child: LayoutBuilder(
-        builder: (context, constraints) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (e) => _select(e.localPosition.dx, constraints.maxWidth),
-          onHorizontalDragUpdate: (e) =>
-              _select(e.localPosition.dx, constraints.maxWidth),
-          // Another range zooms in or out from the old one; the first bars
-          // rise from the axis.
-          child: TweenAnimationBuilder<double>(
-            key: ValueKey(Object.hashAll(widget.values)),
-            tween: Tween(begin: 0, end: 1),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 380),
-            curve: Curves.easeOutCubic,
-            builder: (context, grow, _) => CustomPaint(
-              size: Size.infinite,
-              painter: _BarsPainter(
-                averages: widget.values,
-                from: _from,
-                fromSpan: _fromSpan,
-                span: _span,
-                labels: widget.labels,
-                best: widget.best,
-                selected: _selected,
-                tooltip: _selected == null ? null : widget.tooltips[_selected!],
-                goal: widget.goal,
-                goalLabel: widget.goalLabel,
-                usual: widget.usual,
-                grow: grow,
-                fromLowest: widget.fromLowest,
-                color: widget.color,
-                dark: Theme.of(context).brightness == Brightness.dark,
-              ),
+  /// Whether the bars have risen, or may: on a screen a card is opening,
+  /// they wait for it to land and rise to meet it.
+  var _risen = false;
+
+  Widget _chart(BuildContext context) {
+    final carry = carryProgressOf(context);
+    return Semantics(
+      label: widget.summary,
+      child: ExcludeSemantics(
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (e) => _select(e.localPosition.dx, constraints.maxWidth),
+            onHorizontalDragUpdate: (e) =>
+                _select(e.localPosition.dx, constraints.maxWidth),
+            child: AnimatedBuilder(
+              animation: carry ?? kAlwaysCompleteAnimation,
+              builder: (context, _) {
+                _risen |= (carry?.value ?? 1) >= carryLanding.begin;
+                final picked = _selected;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Another range zooms in or out from the old one; the
+                    // first bars rise from the axis.
+                    Positioned.fill(
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey((Object.hashAll(widget.values), _risen)),
+                        tween: Tween(begin: 0, end: _risen ? 1 : 0),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 380),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, grow, _) => CustomPaint(
+                          painter: _BarsPainter(
+                            averages: widget.values,
+                            from: _from,
+                            fromSpan: _fromSpan,
+                            span: _span,
+                            labels: widget.labels,
+                            best: widget.best,
+                            selected: picked,
+                            goal: widget.goal,
+                            goalLabel: widget.goalLabel,
+                            usual: widget.usual,
+                            grow: grow,
+                            fromLowest: widget.fromLowest,
+                            color: widget.color,
+                            dark:
+                                Theme.of(context).brightness == Brightness.dark,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (picked != null && picked < widget.values.length)
+                      Positioned.fill(
+                        child: _tooltip(context, picked, constraints.biggest),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// The picked bar's [MetricBarChart.tooltips] line in a box above it.
+  Widget _tooltip(BuildContext context, int index, Size size) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (floor, top) = _axis(widget.values, widget.goal, widget.fromLowest);
+    final height = size.height - _labelsBelow;
+    final lines = widget.tooltips[index].split('\n');
+    Widget line(String text) => Text(
+      text,
+      textAlign: TextAlign.center,
+      textScaler: chartTextScaler,
+      style: TextStyle(
+        color: dark ? Colors.white : Colors.black,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    return IgnorePointer(
+      child: CustomSingleChildLayout(
+        delegate: _TooltipLayout(
+          center:
+              (index + .5) * (size.width - _labelWidth) / widget.values.length,
+          barTop:
+              height -
+              height *
+                  ((widget.values[index] - floor) / (top - floor)).clamp(
+                    0.0,
+                    1.0,
+                  ),
+          plotHeight: height,
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF302B48) : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: (dark ? Colors.white : Colors.black).withValues(alpha: .1),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, text) in lines.indexed)
+                // The number is on the last line ("Fri, Dec 11\n6,212 steps").
+                i == lines.length - 1 && index == widget.carried
+                    ? CarryTarget(CarryPart.number, child: line(text))
+                    : line(text),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tooltip centred over its bar, just above it, kept inside the chart.
+class _TooltipLayout extends SingleChildLayoutDelegate {
+  const _TooltipLayout({
+    required this.center,
+    required this.barTop,
+    required this.plotHeight,
+  });
+  final double center, barTop, plotHeight;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) => Offset(
+    (center - child.width / 2).clamp(0, math.max(0, size.width - child.width)),
+    (barTop - child.height - 8).clamp(
+      0,
+      math.max(0, plotHeight - child.height),
     ),
   );
+
+  @override
+  bool shouldRelayout(_TooltipLayout old) =>
+      center != old.center ||
+      barTop != old.barTop ||
+      plotHeight != old.plotHeight;
 }
 
 const _labelWidth = 30.0;
+
+/// The strip under the plot for the bars' labels.
+const _labelsBelow = 20.0;
+
+/// Where the axis starts and ends for a set of bars.
+(double, double) _axis(List<double> values, double? goal, bool fromLowest) {
+  final shown = values.where((v) => v > 0);
+  final floor = fromLowest && shown.isNotEmpty
+      ? ((shown.min - 5) / 5).floorToDouble() * 5
+      : 0.0;
+  return (
+    floor,
+    math.max(
+      floor + 1,
+      fromLowest && shown.isNotEmpty
+          ? shown.max + 2
+          : <double>[goal ?? 0, ...values].max * 1.15,
+    ),
+  );
+}
 
 /// Labels under a W or M chart's day bars: each weekday for a week, every
 /// 7th date counted back from today for a month.
@@ -935,7 +1068,6 @@ class _BarsPainter extends CustomPainter {
     required this.labels,
     required this.best,
     required this.selected,
-    required this.tooltip,
     required this.goal,
     required this.goalLabel,
     required this.usual,
@@ -956,7 +1088,6 @@ class _BarsPainter extends CustomPainter {
   final List<String> labels;
   final int? best;
   final int? selected;
-  final String? tooltip;
   final double? goal;
   final String goalLabel;
   final bool fromLowest;
@@ -965,25 +1096,10 @@ class _BarsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const bottom = 20.0;
-    final height = size.height - bottom;
+    final height = size.height - _labelsBelow;
     final width = size.width - _labelWidth;
-    // The axis for a set of bars: where it starts and what fills it.
-    (double, double) axis(List<double> values) {
-      final shown = values.where((v) => v > 0);
-      final floor = fromLowest && shown.isNotEmpty
-          ? ((shown.min - 5) / 5).floorToDouble() * 5
-          : 0.0;
-      return (
-        floor,
-        math.max(
-          floor + 1,
-          fromLowest && shown.isNotEmpty
-              ? shown.max + 2
-              : <double>[goal ?? 0, ...values].max * 1.15,
-        ),
-      );
-    }
+    (double, double) axis(List<double> values) =>
+        _axis(values, goal, fromLowest);
 
     double rise(double v, (double, double) a) =>
         height * ((v - a.$1) / (a.$2 - a.$1)).clamp(0.0, 1.0);
@@ -1100,44 +1216,6 @@ class _BarsPainter extends CustomPainter {
         );
       }
       _text(canvas, goalLabel, Offset(width + 4, goalY - 7), muted);
-    }
-    final index = selected, text = tooltip;
-    if (index != null && text != null && index < averages.length) {
-      final painter = TextPainter(
-        textScaler: chartTextScaler,
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        textAlign: TextAlign.center,
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
-      final boxWidth = painter.width + 18, boxHeight = painter.height + 14;
-      final center = index * slot + slot / 2;
-      final left = (center - boxWidth / 2).clamp(0.0, size.width - boxWidth);
-      final top = (y(averages[index]) - boxHeight - 8).clamp(
-        0.0,
-        math.max(0.0, height - boxHeight),
-      );
-      final box = RRect.fromRectAndRadius(
-        Rect.fromLTWH(left, top.toDouble(), boxWidth, boxHeight),
-        const Radius.circular(8),
-      );
-      canvas.drawRRect(
-        box,
-        Paint()..color = dark ? const Color(0xFF302B48) : Colors.white,
-      );
-      canvas.drawRRect(
-        box,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = (dark ? Colors.white : Colors.black).withValues(alpha: .1),
-      );
-      painter.paint(canvas, Offset(left + 9, top + 7.0));
     }
   }
 

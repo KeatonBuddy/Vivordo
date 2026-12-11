@@ -653,7 +653,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         iconInner: iconInner,
         number: number,
         numberStyle: numberStyle,
-        like: carry == 'physical' ? null : 'tile',
+        // Steps lands on a chart, not where the other tiles' screens do.
+        like: carry == 'physical' || carry == 'steps' ? null : 'tile',
         // Under a metric screen's title, updated line and range switch.
         guess: carry == 'physical'
             ? null
@@ -1108,9 +1109,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       icon: _metricIcon(metric),
       color: _metricColor(metric),
       metric: metric,
-      // From a tile they open on the day, where the tile's number is.
+      // From a tile they open on the day, where the tile's number is;
+      // Steps on the week, its number on today's bar.
       screen: switch (metric) {
-        'steps' => const StepsDetailScreen(initialRange: 0),
+        'steps' => const StepsDetailScreen(pickToday: true),
         'heart_rate_scan' => const HeartRateDetailScreen(),
         'active_calories' => const ActiveCaloriesDetailScreen(initialRange: 0),
         'exercise_time' => const ExerciseDetailScreen(),
