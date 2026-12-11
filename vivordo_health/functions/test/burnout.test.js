@@ -199,3 +199,13 @@ test("lower Capacity names a smaller sleep drop behind it", () => {
   assert.equal(sleep.elevated, false);
   assert.ok(!last.drivers.some((d) => d.name === "backToBack" || d.name === "afterHoursMinutes"));
 });
+
+test("a few very short nights are named even when the typical night looks usual", () => {
+  // Three nights of 2 hours in the last 2 weeks, about 7 hours otherwise:
+  // the median night barely moves, but Capacity sinks.
+  const [last] = evaluateRange(history({shape: (ago) => ago < 14 ? {capacity: 62, sleep: [1, 5, 9].includes(ago) ? 2 : 7} : {}}), END, END);
+  assert.equal(last.level, "watch");
+  assert.equal(last.drivers[0].name, "shortNights", JSON.stringify(last.drivers));
+  assert.equal(last.drivers[0].recent, 3);
+  assert.equal(last.drivers[0].usual, 0);
+});

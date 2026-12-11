@@ -178,4 +178,23 @@ void main() {
     expect(find.text('Burnout check · worth watching'), findsOneWidget);
     expect(find.text('Burnout check'), findsNothing);
   });
+
+  test('short nights read as a count against the usual', () {
+    final view = BurnoutView.fromMap({
+      'level': 'watch',
+      'areas': {'capacity': area(elevated: true, score: 1.2)},
+      'drivers': [
+        {'name': 'shortNights', 'recent': 3, 'usual': 1.2, 'days': 13},
+      ],
+    }, '2026-12-10')!;
+    expect(view.drivers.single, (
+      now: '3 nights under 5 hours',
+      usual: 'about 1 in 2 weeks',
+      rising: true,
+    ));
+    expect(
+      view.suggestions.first,
+      'Aim for your usual bedtime two nights in a row',
+    );
+  });
 }

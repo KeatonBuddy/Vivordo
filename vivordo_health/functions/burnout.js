@@ -52,6 +52,8 @@ const SIGNALS = {
     label: "Mood"},
   sleepHours: {group: "capacity", direction: -1, minChange: 1 / 3,
     label: "Sleep"},
+  // Counted by shortNights(), not scored from a daily value.
+  shortNights: {group: "capacity", direction: 1, label: "Short nights"},
   restingHeartRate: {group: "capacity", direction: 1, minChange: 2,
     label: "Resting heart rate", unit: " bpm"},
   hrv: {group: "capacity", direction: -1, minChange: 0.05, relative: true,
@@ -145,6 +147,45 @@ function scoreSignal(config, recent, baseline, minRecent = MIN_RECENT) {
   };
 }
 
+// ponytail: a fixed 5 h, not each person's sleep need; switch to need-based
+// if people who sleep 5-6 h by habit get flagged.
+const SHORT_NIGHT_HOURS = 5;
+
+/**
+ * Nights under 5 hours, recent vs the usual rate. A few of them sink
+ * Capacity while the typical night (the sleep median) still looks usual.
+ * @param {Map<string, object>} byDay Day key -> dailySignals result.
+ * @param {number} end Index of the day being evaluated.
+ * @param {object} windows FULL or EARLY.
+ * @return {object|null} Like scoreSignal's result, counts not medians.
+ */
+function shortNights(byDay, end, windows) {
+  const recent = [];
+  const baseline = [];
+  for (let i = end - RECENT_DAYS - GAP_DAYS - BASELINE_DAYS + 1; i <= end;
+    i++) {
+    const hours = byDay.get(dayKey(i))?.sleepHours;
+    if (hours == null) continue;
+    const short = hours < SHORT_NIGHT_HOURS ? 1 : 0;
+    if (i > end - windows.recent) recent.push(short);
+    else if (i <= end - windows.recent - windows.gap) baseline.push(short);
+  }
+  if (recent.length < windows.minRecent || baseline.length < MIN_BASELINE) {
+    return null;
+  }
+  const count = recent.reduce((sum, value) => sum + value, 0);
+  // The usual count over as many nights as the recent window has.
+  const usual = baseline.reduce((sum, value) => sum + value, 0) /
+    baseline.length * recent.length;
+  // At least 2, and at least twice the usual.
+  const score = count >= 2 && count >= 2 * usual ?
+    count / Math.max(usual, 0.5) : 0;
+  return {
+    score, usual, recent: count, worseDays: count, days: recent.length,
+    elevated: false, high: false, counted: true,
+  };
+}
+
 /**
  * Evaluates one night from raw daily signals.
  * @param {Map<string, object>} byDay Day key -> dailySignals result.
@@ -175,6 +216,8 @@ function assess(byDay, today, windows = FULL) {
       break;
     }
   }
+  const short = shortNights(byDay, end, windows);
+  if (short) signals.shortNights = short;
   // Each area's headline decides whether it's strained; drivers explain.
   const groups = {};
   for (const [name, signal] of Object.entries(signals)) {
@@ -247,7 +290,8 @@ function details(signals) {
   const drivers = Object.entries(signals)
       .filter(([name, signal]) => !SIGNALS[name].headline &&
         (signal.elevated || (strained.has(SIGNALS[name].group) &&
-          signal.score > 0 && signal.worseDays * 2 > signal.days)))
+          signal.score > 0 &&
+          (signal.counted || signal.worseDays * 2 > signal.days))))
       .sort(([, a], [, b]) => b.score - a.score)
       .map(([name, signal]) => ({name, ...pick(signal)}));
   return {areas, drivers};

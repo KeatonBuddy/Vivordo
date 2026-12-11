@@ -393,9 +393,7 @@ class _BurnoutDetails extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (view.level == 'watch' ||
-                    view.level == 'warning' ||
-                    view.drivers.isNotEmpty) ...[
+                if (view.drivers.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 18, bottom: 8),
                     child: Text(
@@ -409,69 +407,59 @@ class _BurnoutDetails extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (view.drivers.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: color.withValues(alpha: .35)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final (i, driver) in view.drivers.indexed) ...[
-                            if (i > 0) const SizedBox(height: 10),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Icon(
-                                    driver.rising
-                                        ? CupertinoIcons.arrow_up_right
-                                        : CupertinoIcons.arrow_down_right,
-                                    color: _levelTextColor(colors, view.level),
-                                    size: 18,
-                                  ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: color.withValues(alpha: .35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (i, driver) in view.drivers.indexed) ...[
+                          if (i > 0) const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  driver.rising
+                                      ? CupertinoIcons.arrow_up_right
+                                      : CupertinoIcons.arrow_down_right,
+                                  color: _levelTextColor(colors, view.level),
+                                  size: 18,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        driver.now,
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.textPrimary,
-                                        ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      driver.now,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.textPrimary,
                                       ),
-                                      if (driver.usual case final usual?)
-                                        Text(
-                                          'Usual $usual',
-                                          style: secondary(13),
-                                        ),
-                                    ],
-                                  ),
+                                    ),
+                                    if (driver.usual case final usual?)
+                                      Text(
+                                        'Usual $usual',
+                                        style: secondary(13),
+                                      ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ],
+                              ),
+                            ],
+                          ),
                         ],
-                      ),
+                      ],
                     ),
-                  // Watch or Warning with nothing measured behind it: say so
-                  // rather than leave the reader guessing.
-                  if (view.drivers.isEmpty)
-                    Text(
-                      'Your sleep, resting heart rate, HRV and schedule are '
-                      'all close to usual, so there isn\'t one clear cause.',
-                      style: secondary(14),
-                    ),
+                  ),
                 ],
                 if (view.level == 'watch')
                   Padding(

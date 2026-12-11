@@ -198,6 +198,12 @@ String _hoursMinutes(num minutes) => hoursMinutes(minutes / 60);
       '${usual.round()} bpm',
     ),
     'hrv' => ('HRV ${recent.round()} ms', '${usual.round()} ms'),
+    // Counts over the recent window: 2 weeks, or 1 in an early check.
+    'shortNights' => (
+      '${recent.round()} nights under 5 hours',
+      '${usual < .5 ? 'none' : 'about ${usual.round()}'} in '
+          '${(d['days'] as num? ?? 14) <= 7 ? 'a week' : '2 weeks'}',
+    ),
     // The daily ratio of this week to the usual one.
     'trainingLoad' when usual > 0 => (
       'Training load about ${((recent / usual - 1) * 100).round()}% above your usual',
@@ -225,7 +231,7 @@ List<String> _suggestions(Set<Object?> drivers, Set<String> strained) {
       'Protect one evening this week from after-hours work',
     if (drivers.contains('backToBack'))
       'Add 15-minute gaps between tomorrow\'s events',
-    if (drivers.contains('sleepHours'))
+    if (drivers.contains('sleepHours') || drivers.contains('shortNights'))
       'Aim for your usual bedtime two nights in a row',
     if (drivers.contains('restingHeartRate') || drivers.contains('hrv'))
       'Keep tomorrow\'s workout easy',
