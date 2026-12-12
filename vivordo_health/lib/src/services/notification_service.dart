@@ -162,6 +162,7 @@ class NotificationService {
       preferences?['checkInReminderEnabled'] != false,
     );
     unawaited(MorningBrief.syncTimeZone(preferences));
+    unawaited(MorningBrief.catchUp(snapshot.data()));
     await _startFitnessGoalListener(uid);
     try {
       await DailyPriorityService.refreshReminders(force: true);

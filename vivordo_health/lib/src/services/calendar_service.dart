@@ -9,6 +9,7 @@ import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:vivordo_health/src/services/event_invite_service.dart';
+import 'package:vivordo_health/src/services/morning_brief.dart';
 import 'package:vivordo_health/src/services/outlook_calendar_service.dart';
 import 'package:vivordo_health/src/services/calendar_snapshot_service.dart';
 import 'package:vivordo_health/src/utils/event_repeat.dart';
@@ -1084,6 +1085,7 @@ class CalendarService {
           await FirebaseFunctions.instance
               .httpsCallable('linkGoogleCalendar')
               .call({'code': code});
+          unawaited(MorningBrief.enableByDefault());
           return true;
         } on FirebaseFunctionsException catch (e) {
           debugPrint('Calendar server link refused: ${e.message}');
