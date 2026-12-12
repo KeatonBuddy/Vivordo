@@ -1,6 +1,6 @@
 # Vivordo Privacy Policy
 
-**Last updated: November 21, 2026**
+**Last updated: December 11, 2026**
 
 ## Introduction
 
@@ -89,7 +89,7 @@ Vivordo AI can propose adding, changing, or deleting a calendar event; the chang
 
 If you set an event's type (for example, "Focused work" or "Free time"), Vivordo applies it to every event with the same title and stores your choice in your account under a code derived from the title, never the title itself.
 
-Your Google Calendar and Outlook sign-ins are kept on your device, in the device's secure storage, and are not stored on Vivordo's servers. Signing out of Vivordo also signs you out of Google Calendar and Outlook on that device, so the next person to sign in there can't see your calendar.
+Your Google Calendar and Outlook sign-ins are kept on your device, in the device's secure storage. The one exception is the morning brief: when you connect Google Calendar, the app also gives Vivordo's servers a Google Calendar access credential (a refresh token) so the brief can read today's events while the app is closed. The servers read events only when a brief is due and don't store them. That credential is deleted when you disconnect Google Calendar, sign out of Google Calendar in Vivordo, or delete your account. Signing out of Vivordo also signs you out of Google Calendar and Outlook on that device, so the next person to sign in there can't see your calendar.
 
 ### Daily records for Your Day
 
@@ -105,16 +105,17 @@ If your Apple Watch or another wearable records your heart rate through the day,
 
 We collect prompts, chat messages, answers, feedback, and generated responses when you use AI-assisted features. To provide personalized responses, Vivordo may send the content you submit and the minimum relevant account, health, fitness, journal, or calendar context to AI service providers acting on our behalf, which is currently Anthropic. These providers process the information to return the requested feature output and under their applicable service terms and data-processing commitments.
 
-Vivordo AI uses Anthropic's Claude and asks for your consent before sending anything. That consent covers chat and the sorting of your calendar events and priorities:
+Vivordo AI uses Anthropic's Claude and asks for your consent before sending anything. That consent covers chat, the sorting of your calendar events and priorities, and the morning brief:
 
 - **Sorting calendar events.** When Vivordo can't tell how demanding an event is, it sends the event's title, duration, and number of attendees—never its description or notes—through Vivordo's servers to Anthropic, which rates the event so Demand and Effort are accurate. Ratings are kept on your device so the same event isn't sent again. The first time you connect a calendar, this includes your events from the last four weeks, so Effort has your usual from the start.
 - **Estimating priorities.** When you leave a priority's effort or duration blank, Vivordo sends only the priority's title to Anthropic to estimate them. Estimates are saved with the priority and labelled as estimated; values you enter yourself are never replaced.
 - **Chat history.** Your messages and Vivordo AI's replies, including suggested changes and charts, are stored in your account so the conversation is still there when you come back, and earlier messages from the same conversation are sent with each new one. If you send a message from an insight card, that insight's title is stored with it. Chat history is kept until you delete your account or ask us to delete it.
 - **Remembering context.** Vivordo AI saves short facts you share in chat—such as what stresses you, what helps, patterns you notice, life context, and preferences—and a short summary of each conversation. It sends them with later messages so it doesn't lose track of what you've told it. Nothing is saved from a conversation about a crisis. You can see and delete each saved fact and summary, or forget everything, on Vivordo AI's Memory page; they're also deleted when you delete your account.
 - **Talking instead of typing.** If you tap the microphone in Vivordo AI, your iPhone turns what you say into text with Apple's on-device speech recognition. The audio stays on your iPhone and is not recorded, saved, or sent to Vivordo, Apple, or Anthropic; only the text you choose to send is handled as a chat message, as described above. Vivordo asks for microphone and speech recognition access the first time you tap the microphone, and you can turn either off in iOS Settings at any time. If your iPhone can't recognize speech on the device, Vivordo doesn't fall back to sending audio anywhere and dictation is unavailable.
+- **Morning brief.** Once today's Capacity is ready, at the time you choose, Vivordo sends a push about your day. To write it, Vivordo's servers send Anthropic today's Capacity and your usual Capacity, last night's sleep and your sleep need, and today's events and open priorities: titles, start and end times, number of attendees, effort, scheduled time, and how long a priority has been carried over—never event descriptions, notes, or locations. The fuller version is saved as a Vivordo AI message that the push opens. The brief is on when you connect Google Calendar; you can turn it off or change its time in Profile under Morning brief.
 - **Your energy forecast.** With each chat message, Vivordo sends a short summary of today's energy forecast: your predicted energy windows and bedtime, last night's sleep against your sleep need, any sleep debt, and the titles and times of planned items that fall in a low-energy window. The app works this out on your device from the sleep and calendar information described above.
 
-If you don't give consent, Vivordo AI is unavailable and events and priorities are not sent to Anthropic. You can withdraw consent in Profile under Vivordo AI. Your choice is saved to your account, along with when you made it and which version of this disclosure it covers, so Vivordo's servers refuse AI requests on every device once you withdraw.
+If you don't give consent, Vivordo AI is unavailable, events and priorities are not sent to Anthropic, and the morning brief is a short summary put together on Vivordo's servers without AI. You can withdraw consent in Profile under Vivordo AI. Your choice is saved to your account, along with when you made it and which version of this disclosure it covers, so Vivordo's servers refuse AI requests on every device once you withdraw.
 
 Vivordo does not sell personal information or use WHOOP, Fitbit, Google Health, Google Calendar, Apple Health, or other sensitive health information to train a generalized advertising model. We do not permit service providers to use this information for targeted advertising. Where required, Vivordo will obtain additional consent before using sensitive information for a materially different AI purpose.
 
@@ -223,7 +224,7 @@ When you disconnect WHOOP, Vivordo lets you choose whether to retain previously 
 
 Vivordo stores information using service providers that may process it in the United States and other countries. This means information may be transferred outside your province, state, or country and may be subject to the laws of the place where it is processed.
 
-We use safeguards designed to protect information, including encrypted network connections, access controls, server-side storage of WHOOP and Fitbit/Google Health credentials, on-device secure storage of Google Calendar and Outlook sign-ins, and encryption at rest provided by our infrastructure providers. OAuth client secrets are not embedded in the app, and connected-service access and refresh tokens are not made available through the app's client database rules. No method of storage or transmission is completely secure.
+We use safeguards designed to protect information, including encrypted network connections, access controls, server-side storage of WHOOP and Fitbit/Google Health credentials, server-side storage of the Google Calendar credential used for the morning brief, on-device secure storage of Google Calendar and Outlook sign-ins, and encryption at rest provided by our infrastructure providers. OAuth client secrets are not embedded in the app, and connected-service access and refresh tokens are not made available through the app's client database rules. No method of storage or transmission is completely secure.
 
 If we discover a security incident, we will investigate and provide notices to affected users, regulators, connected-service providers, or others when required by law or applicable platform terms.
 
